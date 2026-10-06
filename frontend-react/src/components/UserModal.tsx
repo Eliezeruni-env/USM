@@ -7,11 +7,7 @@ import { mockAnalyticsService } from '../services/mockAnalyticsService';
 import { IconX, IconCheck, IconRefresh } from './icons/FeatherIcons';
 
 const DEFAULT_PROJECTS = [
-  { id: 'PRJ-CUADRE', name: 'CuadreEnv SaaS', shortName: 'CuadreEnv', price: 49, description: 'Control de caja, arqueo ciego y cierres Z' },
-  { id: 'PRJ-FACTURA', name: 'Facturación Electrónica DGII', shortName: 'Facturación DGII', price: 39, description: 'Emisión e-CF y reportes fiscales DGII' },
-  { id: 'PRJ-POS', name: 'NurbanSoft POS', shortName: 'POS Punto de Venta', price: 59, description: 'Ventas de mostrador rápidas y tickets' },
-  { id: 'PRJ-ALMACEN', name: 'Gestor de Almacén e Inventario', shortName: 'Almacén Central', price: 35, description: 'Kardex y transferencias entre sucursales' },
-  { id: 'PRJ-CRM', name: 'Detp CRM & Gestión Comercial', shortName: 'Detp CRM', price: 29, description: 'Leads, cotizaciones y fidelización' }
+  { id: 'PRJ-CUADRE', name: 'CuadreEnv SaaS', shortName: 'CuadreEnv', price: 49, description: 'Control de caja, arqueo ciego y cierres Z' }
 ];
 
 const CITY_PRESETS: Record<string, { lat: number; lng: number; country: string }> = {

@@ -18,11 +18,7 @@ import {
 } from '../components/icons/FeatherIcons';
 
 const PROJECTS_CATALOG = [
-  { id: 'PRJ-CUADRE', name: 'CuadreEnv SaaS', shortName: 'CuadreEnv', color: '#4B3FDE' },
-  { id: 'PRJ-FACTURA', name: 'Facturación DGII', shortName: 'Facturación', color: '#0EA5E9' },
-  { id: 'PRJ-POS', name: 'NurbanSoft POS', shortName: 'POS Retail', color: '#10B981' },
-  { id: 'PRJ-ALMACEN', name: 'Almacén Central', shortName: 'Almacén', color: '#F59E0B' },
-  { id: 'PRJ-CRM', name: 'Detp CRM Comercial', shortName: 'CRM Leads', color: '#EC4899' }
+  { id: 'PRJ-CUADRE', name: 'CuadreEnv SaaS', shortName: 'CuadreEnv', color: '#4B3FDE' }
 ];
 
 export default function ProjectModulesPage() {
@@ -32,7 +28,7 @@ export default function ProjectModulesPage() {
 
   // Multi-Tenant Company Modules & Projects State
   const [selectedCompanyId, setSelectedCompanyId] = useState<number | string>(1);
-  const [companyProjectIds, setCompanyProjectIds] = useState<string[]>(['PRJ-CUADRE', 'PRJ-FACTURA', 'PRJ-POS']);
+  const [companyProjectIds, setCompanyProjectIds] = useState<string[]>(['PRJ-CUADRE']);
   const [isSavingProjects, setIsSavingProjects] = useState(false);
   const [companyModulesMap, setCompanyModulesMap] = useState<Record<string, boolean>>({});
   const [isLoadingCompanyModules, setIsLoadingCompanyModules] = useState(false);

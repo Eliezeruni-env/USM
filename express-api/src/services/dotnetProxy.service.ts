@@ -68,47 +68,6 @@ const projectsList = [
     currency: "USD",
     badgeColor: "#4B3FDE",
   },
-  {
-    id: "PRJ-FACTURA",
-    name: "Facturación Electrónica DGII",
-    shortName: "Facturación DGII",
-    description: "Emisión de e-CF, NCF fiscales y reportes 606/607",
-    icon: "file-invoice",
-    price: 39,
-    currency: "USD",
-    badgeColor: "#0EA5E9",
-  },
-  {
-    id: "PRJ-POS",
-    name: "POS",
-    shortName: "POS Punto de Venta",
-    description: "Ventas de mostrador rápidas, comanderas y tickets",
-    icon: "shopping-cart",
-    price: 59,
-    currency: "USD",
-    badgeColor: "#10B981",
-  },
-  {
-    id: "PRJ-ALMACEN",
-    name: "Gestor de Almacén e Inventario",
-    shortName: "Almacén Central",
-    description: "Kardex, transferencias entre sucursales y alertas de stock",
-    icon: "boxes-stacked",
-    price: 35,
-    currency: "USD",
-    badgeColor: "#F59E0B",
-  },
-  {
-    id: "PRJ-CRM",
-    name: "Detp CRM & Gestión Comercial",
-    shortName: "Detp CRM",
-    description:
-      "Seguimiento de leads, cotizaciones y fidelización de clientes",
-    icon: "users-gear",
-    price: 29,
-    currency: "USD",
-    badgeColor: "#EC4899",
-  },
 ];
 
 // Almacén en memoria de respaldo
@@ -151,20 +110,6 @@ let mockUsers = [
         status: "active",
         assignedAt: "2026-01-10T08:00:00Z",
       },
-      {
-        projectId: "PRJ-FACTURA",
-        projectName: "Facturación Electrónica DGII",
-        price: 39,
-        status: "active",
-        assignedAt: "2026-01-10T08:00:00Z",
-      },
-      {
-        projectId: "PRJ-POS",
-        projectName: "NurbanSoft POS",
-        price: 59,
-        status: "active",
-        assignedAt: "2026-01-10T08:00:00Z",
-      },
     ],
   },
   {
@@ -201,13 +146,6 @@ let mockUsers = [
         projectId: "PRJ-CUADRE",
         projectName: "CuadreEnv SaaS",
         price: 49,
-        status: "active",
-        assignedAt: "2026-02-01T10:30:00Z",
-      },
-      {
-        projectId: "PRJ-POS",
-        projectName: "NurbanSoft POS",
-        price: 59,
         status: "active",
         assignedAt: "2026-02-01T10:30:00Z",
       },
@@ -249,9 +187,9 @@ let mockUsers = [
     },
     assignedProjects: [
       {
-        projectId: "PRJ-ALMACEN",
-        projectName: "Gestor de Almacén e Inventario",
-        price: 35,
+        projectId: "PRJ-CUADRE",
+        projectName: "CuadreEnv SaaS",
+        price: 49,
         status: "blocked",
         assignedAt: "2026-02-15T14:20:00Z",
       },
@@ -288,16 +226,9 @@ let mockUsers = [
     },
     assignedProjects: [
       {
-        projectId: "PRJ-FACTURA",
-        projectName: "Facturación Electrónica DGII",
-        price: 39,
-        status: "pending",
-        assignedAt: "2026-03-01T09:15:00Z",
-      },
-      {
-        projectId: "PRJ-CRM",
-        projectName: "Detp CRM & Gestión Comercial",
-        price: 29,
+        projectId: "PRJ-CUADRE",
+        projectName: "CuadreEnv SaaS",
+        price: 49,
         status: "pending",
         assignedAt: "2026-03-01T09:15:00Z",
       },
@@ -355,13 +286,11 @@ for (let i = 5; i <= 18; i++) {
     planStatus = "pending";
   }
 
-  const prj1 = projectsList[(i - 1) % projectsList.length];
-  const prj2 = projectsList[i % projectsList.length];
   const assignedProjects = [
     {
-      projectId: prj1.id,
-      projectName: prj1.name,
-      price: prj1.price,
+      projectId: "PRJ-CUADRE",
+      projectName: "CuadreEnv SaaS",
+      price: 49,
       status:
         planStatus === "blocked"
           ? "blocked"
@@ -373,22 +302,6 @@ for (let i = 5; i <= 18; i++) {
       assignedAt: "2026-03-10T12:00:00Z",
     },
   ];
-  if (i % 2 === 0) {
-    assignedProjects.push({
-      projectId: prj2.id,
-      projectName: prj2.name,
-      price: prj2.price,
-      status:
-        planStatus === "blocked"
-          ? "blocked"
-          : planStatus === "grace"
-            ? "active"
-            : active
-              ? "active"
-              : "pending",
-      assignedAt: "2026-03-10T12:00:00Z",
-    });
-  }
 
   mockUsers.push({
     id: i,
@@ -1176,9 +1089,6 @@ export const dotnetProxy: any = {
         return rows.map((r) => r.ProjectId);
       }
     } catch (_) {}
-    if (cid === 1) return ["PRJ-CUADRE", "PRJ-FACTURA", "PRJ-POS"];
-    if (cid === 2) return ["PRJ-CUADRE", "PRJ-FACTURA"];
-    if (cid === 3) return ["PRJ-ALMACEN", "PRJ-CUADRE"];
     return ["PRJ-CUADRE"];
   },
 
