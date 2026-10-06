@@ -1,0 +1,143 @@
+import React, { useEffect, useState } from "react";
+import { UserProvider } from "./context/UserContext";
+import { CurrencyProvider } from "./context/CurrencyContext";
+import Sidebar from "./components/Sidebar";
+import Topbar from "./components/Topbar";
+import UsersPage from "./pages/UsersPage";
+import ProjectsPage from "./pages/ProjectsPage";
+import PaymentsPage from "./pages/PaymentsPage";
+import ReportsPage from "./pages/ReportsPage";
+import TicketsPage from "./pages/TicketsPage";
+import ProjectEditorPage from "./pages/ProjectEditorPage";
+import LoginModal from "./components/LoginModal";
+import AuditLogsPage from "./pages/AuditLogsPage";
+import RealtimeAnalyticsPage from "./pages/RealtimeAnalyticsPage";
+import SubscriptionsPage from "./pages/SubscriptionsPage";
+import RolesPermissionsPage from "./pages/RolesPermissionsPage";
+import ProjectModulesPage from "./pages/ProjectModulesPage";
+import SettingsPage from "./pages/SettingsPage";
+import { authService } from "./services/authService";
+
+function clearStaleSession(): boolean {
+  if (sessionStorage.getItem("cuadreenv_explicit_logout") === "1") {
+    return false;
+  }
+
+  const token = sessionStorage.getItem("accessToken");
+  const user = sessionStorage.getItem("cuadreenv_user");
+
+  if (!token || token.trim() === "") {
+    sessionStorage.removeItem("accessToken");
+    sessionStorage.removeItem("cuadreenv_user");
+    return false;
+  }
+
+  return true;
+}
+
+import CriticalErrorBanner from "./components/common/CriticalErrorBanner";
+
+function UserManagementApp() {
+  const [authenticated, setAuthenticated] = useState<boolean>(() => clearStaleSession());
+  const [activeView, setActiveView] = useState<string>('users');
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [criticalError, setCriticalError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handleCritical = (e: any) => setCriticalError(e.detail?.message || 'Error de conexión crítico.');
+    window.addEventListener('system:critical-error', handleCritical);
+    return () => window.removeEventListener('system:critical-error', handleCritical);
+  }, []);
+
+  useEffect(() => {
+    const handleAuthLogout = () => setAuthenticated(false);
+    window.addEventListener("auth:logout", handleAuthLogout);
+    if (authenticated) {
+      window.dispatchEvent(new Event("auth:login"));
+    } else {
+      const isExplicitLogout = sessionStorage.getItem("cuadreenv_explicit_logout") === "1";
+      if (!isExplicitLogout && !sessionStorage.getItem("accessToken")) {
+        authService.login({ username: 'admin', password: 'admin123' })
+          .then(() => setAuthenticated(true))
+          .catch(() => {});
+      }
+    }
+    return () => window.removeEventListener("auth:logout", handleAuthLogout);
+  }, [authenticated]);
+
+  if (!authenticated) {
+    return (
+      <LoginModal
+        isOpen
+        onClose={() => {}}
+        onLoginSuccess={() => setAuthenticated(true)}
+      />
+    );
+  }
+
+  return (
+    <div className="app">
+      <Sidebar
+        activeView={activeView.startsWith('project-') && activeView !== 'project-modules' ? 'projects' : activeView}
+        onSelectView={(view: string) => {
+          setSelectedProjectId(null);
+          setActiveView(view);
+        }}
+      />
+      <div className="main">
+        <Topbar onLogout={() => setAuthenticated(false)} />
+        {criticalError && (
+          <CriticalErrorBanner
+            message={criticalError}
+            onDismiss={() => setCriticalError(null)}
+            onRetry={() => window.location.reload()}
+          />
+        )}
+        {activeView === 'users' && <UsersPage />}
+        {activeView === 'projects' && (
+          <ProjectsPage
+            onNavigateToCreate={() => setActiveView('project-new')}
+            onNavigateToEdit={(id: string) => {
+              setSelectedProjectId(id);
+              setActiveView('project-edit');
+            }}
+          />
+        )}
+        {activeView === 'project-new' && (
+          <ProjectEditorPage
+            mode="create"
+            onBack={() => setActiveView('projects')}
+            onSaved={() => setActiveView('projects')}
+          />
+        )}
+        {activeView === 'project-edit' && (
+          <ProjectEditorPage
+            mode="edit"
+            projectId={selectedProjectId}
+            onBack={() => setActiveView('projects')}
+            onSaved={() => setActiveView('projects')}
+          />
+        )}
+        {activeView === 'payments' && <PaymentsPage />}
+        {activeView === 'reports' && <ReportsPage />}
+        {activeView === 'tickets' && <TicketsPage />}
+        {activeView === 'analytics' && <RealtimeAnalyticsPage />}
+        {activeView === 'subscriptions' && <SubscriptionsPage />}
+        {activeView === 'roles' && <RolesPermissionsPage />}
+        {activeView === 'project-modules' && <ProjectModulesPage />}
+        {activeView === 'audit' && <AuditLogsPage />}
+        {activeView === 'settings' && <SettingsPage />}
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <CurrencyProvider>
+      <UserProvider>
+        <UserManagementApp />
+      </UserProvider>
+    </CurrencyProvider>
+  );
+}

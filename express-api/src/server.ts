@@ -1,0 +1,297 @@
+import path from 'path';
+import fs from 'fs';
+import express, { Request, Response, NextFunction } from 'express';
+import cors from 'cors';
+import { config } from './config/env';
+import { logger } from './utils/logger';
+import { httpLogger } from './middleware/logger.middleware';
+import { authenticateJwt } from './middleware/auth';
+import { AuthenticatedRequest } from './types';
+
+// Routes & Services
+import authRoutes from './routes/auth.routes';
+import userRoutes from './routes/users.routes';
+import companyRoutes from './routes/company.routes';
+import reportRoutes from './routes/reports.routes';
+import ticketRoutes from './routes/tickets.routes';
+import auditRoutes from './routes/audit.routes';
+import rolesRoutes from './routes/roles.routes';
+import satelliteOpsRoutes from './routes/satelliteOps.routes';
+import { rolesController } from './controllers/roles.controller';
+import { dotnetProxy } from './services/dotnetProxy.service';
+import { auditService } from './services/audit.service';
+
+const app = express();
+
+// Middlewares: CORS con soporte explícito para X-SignalR-User-Agent y multi-headers SaaS
+const allowedCorsHeaders = [
+  'Authorization',
+  'Content-Type',
+  'X-Company-Id',
+  'X-Idempotency-Key',
+  'X-Requested-With',
+  'X-Correlation-ID',
+  'X-SignalR-User-Agent',
+  'X-Timestamp',
+  'X-Nonce',
+  'X-Satellite-Key'
+];
+
+app.use(cors({
+  origin: true,
+  credentials: true,
+  allowedHeaders: allowedCorsHeaders,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH']
+}));
+app.use(express.json());
+app.use(httpLogger);
+
+import jwt from 'jsonwebtoken';
+
+// Rate Limiting & Anti-Replay Store en Memoria
+const loginAttempts = new Map<string, { count: number; blockedUntil: number }>();
+const licenseHits = new Map<string, { count: number; resetTime: number }>();
+const usedNonces = new Set<string>();
+
+const loginRateLimiter = (req: Request, res: Response, next: NextFunction) => {
+  const ip = String(req.ip || req.socket.remoteAddress || '127.0.0.1');
+  const now = Date.now();
+  const record = loginAttempts.get(ip);
+
+  if (record && record.blockedUntil > now) {
+    const waitMins = Math.ceil((record.blockedUntil - now) / 60000);
+    return res.status(429).json({
+      success: false,
+      message: `Demasiados intentos fallidos. Acceso bloqueado temporalmente por ${waitMins} minuto(s).`
+    });
+  }
+  next();
+};
+
+const licenseRateLimiter = (req: Request, res: Response, next: NextFunction) => {
+  const ip = String(req.ip || req.socket.remoteAddress || '127.0.0.1');
+  const now = Date.now();
+  const record = licenseHits.get(ip);
+
+  if (!record || record.resetTime <= now) {
+    licenseHits.set(ip, { count: 1, resetTime: now + 60000 });
+  } else {
+    record.count++;
+    if (record.count > 120) {
+      return res.status(429).json({ hasAccess: false, error: 'Tasa de peticiones excedida (Rate limit: 120 req/min).' });
+    }
+  }
+
+  // Anti-Replay check: si se provee X-Timestamp y X-Nonce
+  const timestamp = req.headers['x-timestamp'];
+  const nonce = req.headers['x-nonce'];
+  if (timestamp) {
+    const clientTime = Number(timestamp);
+    if (isNaN(clientTime) || Math.abs(now - clientTime) > 60000) {
+      return res.status(400).json({ hasAccess: false, error: 'Replay protection: Marca de tiempo fuera de ventana permitida (60s).' });
+    }
+  }
+  if (nonce && typeof nonce === 'string') {
+    if (usedNonces.has(nonce)) {
+      return res.status(400).json({ hasAccess: false, error: 'Replay protection: Nonce ya utilizado.' });
+    }
+    usedNonces.add(nonce);
+    if (usedNonces.size > 5000) usedNonces.clear();
+  }
+
+  next();
+};
+
+// Health Check
+app.get('/api/health', (_req: Request, res: Response) => {
+  res.json({
+    status: 'ok',
+    timestamp: new Date().toISOString(),
+    service: 'cuadreenv-usm-api',
+    env: config.nodeEnv
+  });
+});
+
+// Public / Satellite Verification Routes (Accessible by Satellite Backends)
+app.post('/api/license/verify', licenseRateLimiter, async (req: Request, res: Response) => {
+  try {
+    const { clientEmail, clientId, projectCode, satelliteApiKey } = req.body;
+    const result = await dotnetProxy.verifySatelliteLicense({
+      clientEmail,
+      clientId,
+      projectCode,
+      satelliteApiKey: satelliteApiKey || req.headers['x-satellite-key']
+    });
+
+    if (result.hasAccess) {
+      const licenseToken = jwt.sign({
+        sub: String(clientId || clientEmail),
+        companyId: result.client?.id || clientId,
+        projectCode,
+        paymentStatus: result.paymentStatus,
+        mode: 'FULL_ACCESS',
+        validUntil: new Date(Date.now() + 8 * 3600 * 1000).toISOString()
+      }, config.jwtSecret, { expiresIn: '8h' });
+
+      return res.json({
+        ...result,
+        licenseToken,
+        ttlSeconds: 8 * 3600,
+        syncIntervalSeconds: 900
+      });
+    }
+
+    // Si está en modo morosidad (> 5 días), permitir cierre de turnos sin bloquear transacciones en curso
+    if (result.daysOverdue > 5) {
+      const restrictedToken = jwt.sign({
+        sub: String(clientId || clientEmail),
+        companyId: result.client?.id || clientId,
+        projectCode,
+        mode: 'RESTRICTED_CLOSING_ONLY',
+        allowNewSales: false,
+        allowCashClosing: true
+      }, config.jwtSecret, { expiresIn: '2h' });
+
+      return res.status(200).json({
+        ...result,
+        mode: 'RESTRICTED_CLOSING_ONLY',
+        allowNewSales: false,
+        allowCashClosing: true,
+        licenseToken: restrictedToken,
+        message: 'Acceso en modo cierre por mora. Finalice el turno actual; la apertura de nuevas cajas está inhabilitada.'
+      });
+    }
+
+    res.json(result);
+  } catch (err: any) {
+    logger.error({ err: err.message }, 'Error en verificación de licencia satélite');
+    res.status(500).json({ hasAccess: false, error: err.message });
+  }
+});
+
+// Módulo de Auditoría (Permite autenticación y consulta protegida)
+app.use('/api/audit', auditRoutes);
+
+// Auth routes (public login con rate limiter, compatible con /api/auth y /v1/auth del SaaS)
+app.use('/api/auth', loginRateLimiter, authRoutes);
+app.use('/v1/auth', loginRateLimiter, authRoutes);
+app.use('/api/v1/auth', loginRateLimiter, authRoutes);
+
+// Catálogo Canónico de Módulos (Acceso público y autenticado)
+app.get('/api/modules', rolesController.getModules);
+app.get('/v1/modules', rolesController.getModules);
+app.get('/api/roles/modules', rolesController.getModules);
+app.get('/v1/roles/modules', rolesController.getModules);
+
+// Operaciones Satélite y Auditoría SaaS (/v1/ManageRequest, /v1/approvals, /v1/dgii/606, /v1/dgii/607)
+app.use('/v1', satelliteOpsRoutes);
+app.use('/api/v1', satelliteOpsRoutes);
+app.use('/api', satelliteOpsRoutes);
+
+// Protected API Routes
+app.use(authenticateJwt as express.RequestHandler);
+app.use('/api/users', userRoutes);
+app.use('/v1/users', userRoutes);
+app.use('/api/v1/users', userRoutes);
+app.use('/api/companies', companyRoutes);
+app.use('/api/Company', companyRoutes);
+app.use('/api/reports', reportRoutes);
+app.use('/api/tickets', ticketRoutes);
+
+// Gestión RBAC de Roles y Permisos por Tenant
+app.use('/api/roles', rolesRoutes);
+app.use('/v1/roles', rolesRoutes);
+app.use('/api/v1/roles', rolesRoutes);
+app.get('/api/projects', (_req: Request, res: Response) => res.json({ data: dotnetProxy.getProjects() }));
+app.get('/api/projects/:id', (req: Request, res: Response) => {
+  const p = (dotnetProxy.getProjects() as any[]).find(proj => proj.id === req.params.id);
+  if (!p) return res.status(404).json({ success: false, message: 'Proyecto no encontrado' });
+  res.json({ success: true, data: p });
+});
+
+app.post('/api/projects', (req: AuthenticatedRequest, res: Response) => {
+  const created = dotnetProxy.createProject(req.body, req.user);
+  auditService.log({
+    action: 'CREATE_PROJECT',
+    actionLabel: 'Creación de Proyecto',
+    entityType: 'PROJECT',
+    entityId: created.id,
+    description: `Plataforma "${created.name}" (${created.id}) agregada al catálogo con canon de $${created.price} ${created.currency}/mes`,
+    performedBy: req.user?.name || req.user?.fullName || 'Admin Principal',
+    userEmail: req.user?.email || 'admin@cuadreenv.com',
+    severity: 'MEDIUM',
+    details: { projectId: created.id, name: created.name, price: created.price, category: created.category }
+  });
+  res.status(201).json({ success: true, data: created });
+});
+
+app.put('/api/projects/:id', (req: AuthenticatedRequest, res: Response) => {
+  const updated = dotnetProxy.updateProject(req.params.id, req.body, req.user);
+  if (!updated) return res.status(404).json({ success: false, message: 'Proyecto no encontrado' });
+  auditService.log({
+    action: 'UPDATE_PROJECT',
+    actionLabel: 'Modificación de Proyecto',
+    entityType: 'PROJECT',
+    entityId: updated.id,
+    description: `Parámetros comerciales y módulos actualizados para "${updated.name}" (${updated.id})`,
+    performedBy: req.user?.name || req.user?.fullName || 'Admin Principal',
+    userEmail: req.user?.email || 'admin@cuadreenv.com',
+    severity: 'INFO',
+    details: { projectId: updated.id, price: updated.price, features: updated.features }
+  });
+  res.json({ success: true, data: updated });
+});
+
+app.delete('/api/projects/:id', (req: AuthenticatedRequest, res: Response) => {
+  const deleted = dotnetProxy.deleteProject(req.params.id, req.user);
+  if (!deleted) return res.status(404).json({ success: false, message: 'Proyecto no encontrado' });
+  auditService.log({
+    action: 'DELETE_PROJECT',
+    actionLabel: 'Eliminación de Proyecto',
+    entityType: 'PROJECT',
+    entityId: String(req.params.id),
+    description: `La plataforma "${deleted.name}" (${deleted.id}) fue eliminada permanentemente del catálogo`,
+    performedBy: req.user?.name || req.user?.fullName || 'Admin Principal',
+    userEmail: req.user?.email || 'admin@cuadreenv.com',
+    severity: 'CRITICAL',
+    status: 'WARNING',
+    details: { projectId: deleted.id, name: deleted.name }
+  });
+  res.json({ success: true, data: deleted });
+});
+
+// Serve frontend static build in production (Deployable monolithic container)
+const frontendDistPath = path.resolve(__dirname, '../../frontend-react/dist');
+if (fs.existsSync(frontendDistPath)) {
+  app.use(express.static(frontendDistPath));
+  app.get('*', (req: Request, res: Response, next: NextFunction) => {
+    if (req.path.startsWith('/api')) {
+      return next();
+    }
+    res.sendFile(path.join(frontendDistPath, 'index.html'));
+  });
+}
+
+// Global error handler
+app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+  logger.error({ err }, 'Error no controlado en Express API');
+  res.status(err.status || 500).json({ message: err.message || 'Internal Server Error' });
+});
+
+const PORT = config.port;
+const server = app.listen(PORT, () => {
+  logger.info(`🚀 Express + TypeScript API escuchando en el puerto ${PORT} [Entorno: ${config.nodeEnv}]`);
+  logger.info(`📧 SuperAdmin configurado desde entorno: ${config.userManagementEmail}`);
+});
+
+process.on('SIGTERM', () => {
+  logger.info('Recibido SIGTERM, cerrando servidor ordenadamente...');
+  server.close(() => process.exit(0));
+});
+
+process.on('SIGINT', () => {
+  logger.info('Recibido SIGINT, cerrando servidor ordenadamente...');
+  server.close(() => process.exit(0));
+});
+
+export default app;

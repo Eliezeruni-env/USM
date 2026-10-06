@@ -1,0 +1,47 @@
+import dotenv from 'dotenv';
+import path from 'path';
+
+// Load .env
+dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+dotenv.config(); // fallback to current working directory
+
+const nodeEnv = process.env.NODE_ENV || 'development';
+const isProd = nodeEnv === 'production';
+
+const jwtSecret = process.env.JWT_SECRET || (isProd ? '' : 'cuadreenv_super_secret_jwt_key_2026_dev_minimum_32chars!');
+const refreshSecret = process.env.REFRESH_SECRET || (isProd ? '' : 'cuadreenv_refresh_token_super_secret_key_2026_dev_32chars!');
+
+if (isProd) {
+  if (!jwtSecret || jwtSecret.length < 32 || jwtSecret.includes('dev')) {
+    console.error('[FATAL SECURITY ERROR] En producción, JWT_SECRET es obligatorio, debe tener >= 32 caracteres y no contener palabras de prueba.');
+    process.exit(1);
+  }
+  if (!refreshSecret || refreshSecret.length < 32 || refreshSecret.includes('dev')) {
+    console.error('[FATAL SECURITY ERROR] En producción, REFRESH_SECRET es obligatorio, debe tener >= 32 caracteres y no contener palabras de prueba.');
+    process.exit(1);
+  }
+}
+
+export const config = {
+  port: Number(process.env.PORT) || 3000,
+  nodeEnv,
+  jwtSecret,
+  refreshSecret,
+  userManagementEmail: process.env.USER_MANAGEMENT_EMAIL || 'admin@cuadre.com',
+  userManagementPassword: process.env.USER_MANAGEMENT_PASSWORD || 'admin123',
+  dotnetApiUrl: process.env.DOTNET_API_URL || 'http://localhost:52510',
+  useDotnetApi: process.env.USE_DOTNET_API !== 'false',
+  db: {
+    host: process.env.SQL_SERVER_HOST || '(localdb)\\MSSQLLocalDB',
+    database: process.env.SQL_SERVER_DB || 'onionCrud',
+    user: process.env.SQL_SERVER_USER || '',
+    password: process.env.SQL_SERVER_PASSWORD || ''
+  },
+  smtp: {
+    user: process.env.SMTP_USER || '',
+    host: process.env.SMTP_HOST || 'smtp.gmail.com',
+    port: Number(process.env.SMTP_PORT) || 587,
+    enableSsl: process.env.SMTP_ENABLE_SSL === 'true',
+    password: process.env.SMTP_PASSWORD || ''
+  }
+};

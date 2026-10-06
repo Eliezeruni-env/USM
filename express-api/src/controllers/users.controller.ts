@@ -1,0 +1,320 @@
+import { Request, Response, NextFunction } from 'express';
+import { dotnetProxy } from '../services/dotnetProxy.service';
+import { auditService } from '../services/audit.service';
+import { emailService } from '../services/email.service';
+import { AuthenticatedRequest } from '../types';
+
+const asyncHandler = (fn: (req: any, res: Response, next: NextFunction) => Promise<any>) =>
+  (req: Request, res: Response, next: NextFunction) => {
+    Promise.resolve(fn(req, res, next)).catch(next);
+  };
+
+export const usersController = {
+  // GET /api/users - list with pagination & filters
+  getUsers: asyncHandler(async (req: Request, res: Response) => {
+    const { page = 1, pageSize = 10, q, role, companyId, active } = req.query as Record<string, any>;
+    const result = await dotnetProxy.getUsers({ page, pageSize, q, role, companyId, active }, req.headers.authorization, (req as any).user);
+    res.json(result);
+  }),
+
+  // GET /api/users/admins o /v1/users/admins - Traer todos los users del SaaS que sean Admins
+  getAdminUsers: asyncHandler(async (req: Request, res: Response) => {
+    const { companyId } = req.query as Record<string, any>;
+    const user = (req as any).user;
+    const effectiveCompanyId = (user?.isSuperUser || user?.role === 'SuperAdmin')
+      ? (companyId ? Number(companyId) : undefined)
+      : (user?.companyId || (companyId ? Number(companyId) : undefined));
+
+    const admins = await dotnetProxy.getAdminUsers(effectiveCompanyId);
+    res.json({
+      success: true,
+      total: admins.length,
+      data: admins
+    });
+  }),
+
+  // GET /api/users/exists
+  checkUserExists: asyncHandler(async (req: Request, res: Response) => {
+    const { email, username, excludeId } = req.query as Record<string, string>;
+    let exists = false;
+    if (email) {
+      exists = await dotnetProxy.existsEmail(email, excludeId);
+    } else if (username) {
+      exists = await dotnetProxy.existsUsername(username, excludeId);
+    }
+    res.json({ exists: Boolean(exists) });
+  }),
+
+  // GET /api/users/:id
+  getUserById: asyncHandler(async (req: Request, res: Response) => {
+    const { id } = req.params;
+    const user = await dotnetProxy.getUserById(id, req.headers.authorization);
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    res.json(user);
+  }),
+
+  // POST /api/users
+  createUser: asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const created = await dotnetProxy.createUser(req.body, req.user, req.headers.authorization);
+    auditService.log({
+      action: 'CREATE_USER',
+      actionLabel: 'Creación de Cliente',
+      entityType: 'USER',
+      entityId: `USR-${created?.id}`,
+      description: `Cliente "${created?.fullName || created?.userName}" registrado en el sistema`,
+      performedBy: req.user?.name || req.user?.fullName || 'Admin',
+      userEmail: req.user?.email || 'admin@cuadreenv.com',
+      ipAddress: (req.ip || req.socket.remoteAddress || '127.0.0.1') as string,
+      severity: 'MEDIUM',
+      details: { email: created?.email, company: created?.companyName, plan: created?.plan?.name }
+    });
+    res.status(201).json(created);
+  }),
+
+  // PUT /api/users/:id
+  updateUser: asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const { id } = req.params;
+    const updated = await dotnetProxy.updateUser(id, req.body, req.user, req.headers.authorization);
+    auditService.log({
+      action: 'UPDATE_USER',
+      actionLabel: 'Actualización de Cliente',
+      entityType: 'USER',
+      entityId: `USR-${id}`,
+      description: `Datos y licencias actualizadas para el cliente "${updated?.fullName || id}"`,
+      performedBy: req.user?.name || req.user?.fullName || 'Admin',
+      userEmail: req.user?.email || 'admin@cuadreenv.com',
+      ipAddress: (req.ip || req.socket.remoteAddress || '127.0.0.1') as string,
+      severity: 'INFO',
+      details: { id, assignedProjects: updated?.assignedProjects }
+    });
+    res.json(updated);
+  }),
+
+  // PATCH /api/users/:id/status
+  toggleUserStatus: asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const { id } = req.params;
+    const { active, isActive, reason, notifyEmail, notes } = req.body;
+    const nextActive = active ?? isActive;
+    const result = await dotnetProxy.toggleStatus(id, nextActive, req.user, req.headers.authorization);
+    if (!result) {
+      return res.status(404).json({ message: 'Usuario no encontrado' });
+    }
+
+    const targetUser = await dotnetProxy.getUserById(id, req.headers.authorization);
+    const clientName = targetUser?.fullName || targetUser?.name || `Usuario #${id}`;
+    const clientEmail = targetUser?.email || '';
+    const reasonText = reason || notes || (nextActive ? 'Reactivación formal por administración' : 'Suspensión preventiva de cuenta');
+
+    auditService.log({
+      action: nextActive ? 'REACTIVATE_USER' : 'SUSPEND_USER',
+      actionLabel: nextActive ? 'Reactivación de Acceso' : 'Suspensión de Cliente',
+      entityType: 'USER',
+      entityId: `USR-${id}`,
+      description: `Cliente "${clientName}" ${nextActive ? 'REACTIVADO (Habilitado)' : 'SUSPENDIDO (Bloqueado)'}. Motivo: ${reasonText}`,
+      performedBy: req.user?.name || req.user?.fullName || 'Admin',
+      userEmail: req.user?.email || 'admin@cuadreenv.com',
+      ipAddress: (req.ip || req.socket.remoteAddress || '127.0.0.1') as string,
+      severity: nextActive ? 'INFO' : 'HIGH',
+      details: {
+        userId: id,
+        clientName,
+        clientEmail,
+        nextActive,
+        reason: reasonText,
+        emailNotified: Boolean(notifyEmail && clientEmail),
+        timestamp: new Date().toISOString()
+      }
+    });
+
+    if (notifyEmail && clientEmail) {
+      try {
+        const subject = nextActive
+          ? 'Tu cuenta ha sido reactivada en CuadreEnv'
+          : 'Aviso Importante: Suspensión de cuenta en CuadreEnv';
+        const html = `
+          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #E2E8F0; border-radius: 12px; background: #FFFFFF;">
+            <div style="border-bottom: 2px solid ${nextActive ? '#10B981' : '#DC2626'}; padding-bottom: 12px; margin-bottom: 16px;">
+              <h2 style="color: ${nextActive ? '#10B981' : '#DC2626'}; margin: 0;">${nextActive ? 'Acceso Habilitado' : 'Suspensión Preventiva de Cuenta'}</h2>
+              <span style="font-size: 12px; color: #64748B;">CuadreEnv SaaS • Notificación de Seguridad y Gestión</span>
+            </div>
+            <p style="color: #1E293B; font-size: 14px;">Estimado/a <strong>${clientName}</strong>,</p>
+            <p style="color: #334155; font-size: 14px; line-height: 1.5;">
+              Le informamos que el acceso de su cuenta a la plataforma CuadreEnv y a sus plataformas satélites vinculadas ha sido 
+              <strong style="color: ${nextActive ? '#10B981' : '#DC2626'};">${nextActive ? 'Habilitado y Reactivado' : 'Suspendido Temporalmente'}</strong>.
+            </p>
+            <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-left: 4px solid ${nextActive ? '#10B981' : '#DC2626'}; border-radius: 6px; padding: 14px; margin: 16px 0;">
+              <strong style="color: #0F172A; display: block; font-size: 13px; margin-bottom: 4px;">Motivo del cambio de estado:</strong>
+              <span style="color: #475569; font-size: 13.5px;">${reasonText}</span>
+            </div>
+            <p style="color: #64748B; font-size: 12.5px; margin-top: 20px;">
+              Fecha y hora de registro: <strong>${new Date().toLocaleString('es-DO')}</strong><br/>
+              Ejecutado por: ${req.user?.name || req.user?.fullName || 'Administración Central'}
+            </p>
+            <hr style="border: none; border-top: 1px solid #E2E8F0; margin: 20px 0;" />
+            <p style="color: #94A3B8; font-size: 11.5px; margin: 0;">
+              Si requiere aclaración sobre este movimiento, comuníquese con el departamento de soporte o responda a este mensaje.
+            </p>
+          </div>
+        `;
+        await emailService.sendStatusNotification({ to: clientEmail, subject, html }).catch(() => {});
+      } catch (err) {
+        // Ignorar fallo de envío de correo en dev
+      }
+    }
+
+    res.json(result);
+  }),
+
+  // DELETE /api/users/:id
+  deleteUser: asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const { id } = req.params;
+    const userToDelete = await dotnetProxy.getUserById(id, req.headers.authorization);
+    const result = await dotnetProxy.deleteUser(id, req.user, req.headers.authorization);
+    if (!result) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    auditService.log({
+      action: 'DELETE_USER',
+      actionLabel: 'Eliminación de Cliente',
+      entityType: 'USER',
+      entityId: `USR-${id}`,
+      description: `El usuario "${userToDelete?.fullName || id}" fue eliminado del sistema y revocado de sus plataformas`,
+      performedBy: req.user?.name || req.user?.fullName || 'Admin',
+      userEmail: req.user?.email || 'admin@cuadreenv.com',
+      ipAddress: (req.ip || req.socket.remoteAddress || '127.0.0.1') as string,
+      severity: 'CRITICAL',
+      status: 'WARNING',
+      details: { id, email: userToDelete?.email, company: userToDelete?.companyName }
+    });
+    res.json(result);
+  }),
+
+  // POST /api/users/:id/reset-password
+  resetPassword: asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const { id } = req.params;
+    const result = await dotnetProxy.resetPassword(id, req.body, req.user, req.headers.authorization);
+    auditService.log({
+      action: 'RESET_PASSWORD',
+      actionLabel: 'Restablecimiento de Contraseña',
+      entityType: 'SECURITY',
+      entityId: `USR-${id}`,
+      description: `Contraseña restablecida administrativamente para usuario ID #${id}`,
+      performedBy: req.user?.name || req.user?.fullName || 'Admin',
+      userEmail: req.user?.email || 'admin@cuadreenv.com',
+      ipAddress: (req.ip || req.socket.remoteAddress || '127.0.0.1') as string,
+      severity: 'HIGH',
+      details: { userId: id }
+    });
+    res.json(result);
+  }),
+
+  // GET /api/users/deleted - locally archived deleted users
+  getDeletedUsers: asyncHandler(async (req: Request, res: Response) => {
+    const result = await dotnetProxy.getDeletedUsers(req.query);
+    res.json(result);
+  }),
+
+  getSuperUsers: asyncHandler(async (req: Request, res: Response) => {
+    const result = await dotnetProxy.getSuperUsers(req.headers.authorization);
+    res.json(result);
+  }),
+
+  createSuperAdmin: asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const result = await dotnetProxy.createSuperAdmin(req.body, req.user);
+    res.status(201).json(result);
+  }),
+
+  updateSuperAdmin: asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const id = req.params.userId || req.params.id;
+    const result = await dotnetProxy.updateSuperAdmin(id, req.body, req.user);
+    res.json(result);
+  }),
+
+  addSuperUser: asyncHandler(async (req: Request, res: Response) => {
+    const result = await dotnetProxy.addSuperUser(req.body.userId, req.headers.authorization);
+    res.status(201).json(result);
+  }),
+
+  removeSuperUser: asyncHandler(async (req: Request, res: Response) => {
+    const result = await dotnetProxy.removeSuperUser(req.params.userId, req.headers.authorization);
+    res.json(result);
+  }),
+
+  // GET /api/users/stats - global user counts
+  getUserStats: asyncHandler(async (req: Request, res: Response) => {
+    const result = await dotnetProxy.getUserStats(req.headers.authorization);
+    res.json(result);
+  }),
+
+  // GET /api/users/:id/payments
+  getUserPayments: asyncHandler(async (req: Request, res: Response) => {
+    const result = dotnetProxy.getUserPayments(req.params.id);
+    res.json(result);
+  }),
+
+  // POST /api/users/:id/payments
+  recordUserPayment: asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const result = await dotnetProxy.recordPayment(req.params.id, req.body, req.user);
+    auditService.log({
+      action: 'RECORD_PAYMENT',
+      actionLabel: 'Registro de Cobro',
+      entityType: 'PAYMENT',
+      entityId: result?.id,
+      description: `Cobro de $${result?.amount} ${result?.currency || 'USD'} registrado para el usuario #${req.params.id}`,
+      performedBy: req.user?.name || 'Admin',
+      userEmail: req.user?.email || 'admin@cuadreenv.com',
+      severity: 'INFO',
+      details: { amount: result?.amount, method: result?.method, reference: result?.reference }
+    });
+    res.status(201).json(result);
+  }),
+
+  // GET /api/users/payments/all
+  getAllPayments: asyncHandler(async (req: Request, res: Response) => {
+    const result = dotnetProxy.getAllPayments(req.query);
+    res.json(result);
+  }),
+
+  // POST /api/users/:id/send-invoice
+  sendInvoice: asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const { id } = req.params;
+    const user = await dotnetProxy.getUserById(id, req.headers.authorization);
+    if (!user) {
+      return res.status(404).json({ message: 'Usuario no encontrado' });
+    }
+
+    const { invoiceNumber, projects, totalAmount, currency, periodCovered, paymentStatus, customNotes } = req.body;
+    const invoiceNum = invoiceNumber || `INV-${Math.floor(10000 + Math.random() * 90000)}`;
+    const result = await emailService.sendInvoiceEmail({
+      to: user.email,
+      fullName: user.fullName,
+      userName: user.userName,
+      companyName: user.companyName,
+      invoiceNumber: invoiceNum,
+      projects: projects || user.assignedProjects || [],
+      totalAmount: totalAmount ?? user.plan?.price ?? 0,
+      currency: currency || user.plan?.currency || 'USD',
+      periodCovered: periodCovered || `Período ${new Date().toLocaleString('es-ES', { month: 'long', year: 'numeric' })}`,
+      paymentStatus: paymentStatus || (user.plan?.status === 'paid' ? 'paid' : 'pending'),
+      customNotes: customNotes || ''
+    });
+
+    auditService.log({
+      action: 'SEND_INVOICE',
+      actionLabel: 'Factura Enviada por Email',
+      entityType: 'INVOICE',
+      entityId: invoiceNum,
+      description: `Factura ${invoiceNum} por $${totalAmount || user.plan?.price} despachada por Gmail a ${user.email}`,
+      performedBy: req.user?.name || 'Admin',
+      userEmail: req.user?.email || 'admin@cuadreenv.com',
+      severity: 'INFO',
+      details: { invoiceNum, to: user.email, amount: totalAmount }
+    });
+
+    res.json({ success: true, invoiceNumber: invoiceNum, result });
+  })
+};
+
+export default usersController;

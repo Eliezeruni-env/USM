@@ -1,0 +1,258 @@
+// ============================================================================
+// roleService.ts - Servicio de Roles y Módulos Canónicos para Frontend USM
+// CuadreEnv USM - Unified SaaS & User Management Platform
+// ============================================================================
+
+import api from './api';
+
+export interface CanonicalModule {
+  code: string;
+  name: string;
+  description: string;
+  frontendRoutes: string[];
+  actions: ('view' | 'create' | 'edit' | 'delete' | 'approve' | 'export')[];
+  displayOrder: number;
+}
+
+export interface CanonicalPermission {
+  id: string;
+  moduleCode: string;
+  action: 'view' | 'create' | 'edit' | 'delete' | 'approve' | 'export';
+  token: string;
+  description: string;
+}
+
+export interface UsmRole {
+  id: string | number;
+  companyId: number;
+  companyName?: string;
+  name: string;
+  description: string;
+  color: string;
+  isSystemRole?: boolean;
+  isSystem?: boolean;
+  userCount?: number;
+  modules: string[];
+  permissions: string[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export const CANONICAL_MODULES: CanonicalModule[] = [
+  {
+    code: 'dashboard',
+    name: 'Dashboard / Inicio',
+    description: 'Vista principal de indicadores clave y métricas rápidas',
+    frontendRoutes: ['/dashboard'],
+    actions: ['view'],
+    displayOrder: 1
+  },
+  {
+    code: 'reports',
+    name: 'Métricas & Reportes DGII',
+    description: 'Métricas, Gráficos & Reportes DGII (606/607)',
+    frontendRoutes: ['/metrics', '/billing/reports'],
+    actions: ['view', 'export'],
+    displayOrder: 2
+  },
+  {
+    code: 'sales',
+    name: 'Ventas & POS',
+    description: 'Ventas & POS, facturación rápida y terminales móviles',
+    frontendRoutes: ['/sales', '/sales/quick-sale', '/mobile', '/services'],
+    actions: ['view', 'create', 'edit', 'delete', 'export'],
+    displayOrder: 3
+  },
+  {
+    code: 'billing',
+    name: 'Facturación, NCF & Notas de Crédito',
+    description: 'Facturación, NCF & Notas de Crédito',
+    frontendRoutes: ['/billing', '/credit-notes'],
+    actions: ['view', 'create', 'edit', 'delete', 'export'],
+    displayOrder: 4
+  },
+  {
+    code: 'cashregister',
+    name: 'Caja Registradora & Turnos',
+    description: 'Caja Registradora & Turnos, arqueo ciego y cierres Z',
+    frontendRoutes: ['/cash-register'],
+    actions: ['view', 'create', 'edit', 'approve'],
+    displayOrder: 5
+  },
+  {
+    code: 'receivables',
+    name: 'Cuentas por Cobrar',
+    description: 'Cuentas por Cobrar y balance de antigüedad',
+    frontendRoutes: ['/receivables'],
+    actions: ['view', 'create', 'edit', 'delete', 'export'],
+    displayOrder: 6
+  },
+  {
+    code: 'customers',
+    name: 'Clientes & CRM',
+    description: 'Clientes & CRM y gestión de fidelización',
+    frontendRoutes: ['/customers'],
+    actions: ['view', 'create', 'edit', 'delete', 'export'],
+    displayOrder: 7
+  },
+  {
+    code: 'inventory',
+    name: 'Inventario, Stock & Almacenes',
+    description: 'Inventario, Stock, Entradas, Salidas & Productos',
+    frontendRoutes: [
+      '/inventory/stock',
+      '/inventory/entries',
+      '/inventory/outlets',
+      '/inventory/transfers',
+      '/inventory/warehouses',
+      '/products',
+      '/products/settings'
+    ],
+    actions: ['view', 'create', 'edit', 'delete', 'export'],
+    displayOrder: 8
+  },
+  {
+    code: 'purchases',
+    name: 'Compras, Proveedores & Pagos',
+    description: 'Compras, Proveedores, Recepciones & Pagos',
+    frontendRoutes: ['/purchases', '/purchases/suppliers', '/purchases/receipts', '/payments'],
+    actions: ['view', 'create', 'edit', 'delete', 'export'],
+    displayOrder: 9
+  },
+  {
+    code: 'audit',
+    name: 'Auditoría, Antirrobo & Aprobaciones',
+    description: 'Auditoría, Antirrobo (Fraud Guardian) & Bandeja de Aprobaciones',
+    frontendRoutes: ['/cash-register/fraud-guardian', '/inventory/manage-requests', '/admin/approvals'],
+    actions: ['view', 'approve', 'export'],
+    displayOrder: 10
+  },
+  {
+    code: 'company',
+    name: 'Administración, Usuarios & Roles',
+    description: 'Administración de Empresa, Usuarios y Configuración',
+    frontendRoutes: ['/users', '/admin/roles', '/admin/roles/matrix', '/company/settings'],
+    actions: ['view', 'create', 'edit', 'delete'],
+    displayOrder: 11
+  }
+];
+
+export const CANONICAL_PERMISSIONS: CanonicalPermission[] = CANONICAL_MODULES.flatMap(mod =>
+  mod.actions.map(action => ({
+    id: `${mod.code}:${action}`,
+    moduleCode: mod.code,
+    action,
+    token: `${mod.code}:${action}`,
+    description: `Acción '${action}' en módulo '${mod.name}'`
+  }))
+);
+
+export const roleService = {
+  getCanonicalModules(): CanonicalModule[] {
+    return CANONICAL_MODULES;
+  },
+
+  getCanonicalPermissions(): CanonicalPermission[] {
+    return CANONICAL_PERMISSIONS;
+  },
+
+  async fetchModules(): Promise<{ modules: CanonicalModule[]; permissions: CanonicalPermission[] }> {
+    try {
+      const res = await api.get('/roles/modules');
+      if (res.data?.modules) {
+        return {
+          modules: res.data.modules,
+          permissions: res.data.permissions || CANONICAL_PERMISSIONS
+        };
+      }
+    } catch (_) {}
+    return {
+      modules: CANONICAL_MODULES,
+      permissions: CANONICAL_PERMISSIONS
+    };
+  },
+
+  async getRoles(companyId?: number): Promise<UsmRole[]> {
+    try {
+      const params = companyId ? { companyId } : {};
+      const res = await api.get('/roles', { params });
+      if (Array.isArray(res.data?.data)) {
+        return res.data.data;
+      }
+      if (Array.isArray(res.data)) {
+        return res.data;
+      }
+    } catch (_) {}
+
+    // Fallback local desde localStorage
+    const saved = localStorage.getItem('cuadreenv_roles_store_v2');
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          if (!companyId) return parsed;
+          return parsed.filter((r: UsmRole) => r.companyId === 0 || r.companyId === companyId);
+        }
+      } catch (_) {}
+    }
+
+    return [];
+  },
+
+  async createRole(roleData: {
+    name: string;
+    description?: string;
+    color?: string;
+    companyId: number;
+    companyName?: string;
+    modules: string[];
+    permissions?: string[];
+  }): Promise<UsmRole> {
+    try {
+      const res = await api.post('/roles', roleData);
+      if (res.data?.data) {
+        return res.data.data;
+      }
+    } catch (err: any) {
+      const msg = err.response?.data?.message || err.message;
+      throw new Error(msg || 'Error al crear el rol');
+    }
+
+    throw new Error('No se pudo crear el rol');
+  },
+
+  async updateRole(
+    id: string | number,
+    roleData: Partial<{
+      name: string;
+      description: string;
+      color: string;
+      modules: string[];
+      permissions: string[];
+    }>
+  ): Promise<UsmRole> {
+    try {
+      const res = await api.put(`/roles/${id}`, roleData);
+      if (res.data?.data) {
+        return res.data.data;
+      }
+    } catch (err: any) {
+      const msg = err.response?.data?.message || err.message;
+      throw new Error(msg || 'Error al actualizar el rol');
+    }
+
+    throw new Error('No se pudo actualizar el rol');
+  },
+
+  async deleteRole(id: string | number): Promise<boolean> {
+    try {
+      await api.delete(`/roles/${id}`);
+      return true;
+    } catch (err: any) {
+      const msg = err.response?.data?.message || err.message;
+      throw new Error(msg || 'Error al eliminar el rol');
+    }
+  }
+};
+
+export default roleService;

@@ -1,0 +1,216 @@
+openapi: 3.0.3
+info:
+  title: CuadreEnv - User Management API
+  description: Especificación OpenAPI para el módulo de Gestión de Usuarios de CuadreEnv
+  version: 1.0.0
+servers:
+  - url: http://localhost:5000/api
+    description: Express Local Gateway
+  - url: https://localhost:5001/v1
+    description: .NET Onion Backend
+
+paths:
+  /users:
+    get:
+      summary: Listado paginado y filtrado de usuarios
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: pageSize
+          in: query
+          schema:
+            type: integer
+            default: 10
+        - name: q
+          in: query
+          description: Búsqueda por nombre, apellido, usuario o correo
+          schema:
+            type: string
+        - name: role
+          in: query
+          schema:
+            type: string
+        - name: active
+          in: query
+          schema:
+            type: boolean
+        - name: companyId
+          in: query
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Lista paginada de usuarios obtenida exitosamente
+    post:
+      summary: Crear un nuevo usuario
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+      responses:
+        '201':
+          description: Usuario creado exitosamente
+        '409':
+          description: Correo o nombre de usuario duplicado
+
+  /users/{id}:
+    get:
+      summary: Obtener detalle completo de un usuario
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Detalle del usuario
+        '404':
+          description: Usuario no encontrado
+    put:
+      summary: Actualizar datos de un usuario
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserRequest'
+      responses:
+        '200':
+          description: Usuario actualizado exitosamente
+
+  /users/{id}/status:
+    patch:
+      summary: Activar o desactivar usuario
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                active:
+                  type: boolean
+      responses:
+        '200':
+          description: Estatus actualizado exitosamente
+
+  /users/{id}/reset-password:
+    post:
+      summary: Restablecer contraseña de usuario
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sendByEmail:
+                  type: boolean
+                temporaryPassword:
+                  type: string
+      responses:
+        '200':
+          description: Contraseña restablecida exitosamente
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    CreateUserRequest:
+      type: object
+      required:
+        - firstName
+        - lastName
+        - email
+        - userName
+      properties:
+        firstName:
+          type: string
+        lastName:
+          type: string
+        email:
+          type: string
+          format: email
+        userName:
+          type: string
+        phoneNumber:
+          type: string
+        identification:
+          type: string
+        birthDate:
+          type: string
+          format: date
+        gender:
+          type: string
+          enum: [Femenino, Masculino, Otro]
+        role:
+          type: string
+          enum: [Admin, Cajero, Vendedor, Supervisor]
+        companyId:
+          type: integer
+        password:
+          type: string
+
+    UpdateUserRequest:
+      type: object
+      properties:
+        firstName:
+          type: string
+        lastName:
+          type: string
+        email:
+          type: string
+          format: email
+        userName:
+          type: string
+        phoneNumber:
+          type: string
+        identification:
+          type: string
+        birthDate:
+          type: string
+          format: date
+        gender:
+          type: string
+        role:
+          type: string
+        companyId:
+          type: integer

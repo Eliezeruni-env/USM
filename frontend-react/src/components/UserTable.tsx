@@ -1,0 +1,217 @@
+import React from 'react';
+import { useUsers } from '../context/UserContext';
+import {
+  IconEdit,
+  IconKey,
+  IconEye,
+  IconTrash
+} from './icons/FeatherIcons';
+
+// Helper para obtener colores consistentes de avatar
+function getAvatarBg(initials, id) {
+  const colors = ['#4B3FDE', '#2E6FDD', '#BA7517', '#9694A8', '#1D9E75', '#B4372B'];
+  return colors[id % colors.length] || '#4B3FDE';
+}
+
+// Helper para obtener iniciales
+function getInitials(firstName, lastName, fullName) {
+  if (firstName && lastName) {
+    return `${firstName[0]}${lastName[0]}`.toUpperCase();
+  }
+  if (fullName) {
+    const parts = fullName.split(' ');
+    if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+    return parts[0].slice(0, 2).toUpperCase();
+  }
+  return 'US';
+}
+
+// Helper para formatear fecha de último acceso
+function formatLastLogin(dateStr) {
+  if (!dateStr) return 'Nunca';
+  const d = new Date(dateStr);
+  const now = new Date();
+  const isToday = d.toDateString() === now.toDateString();
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const isYesterday = d.toDateString() === yesterday.toDateString();
+
+  const timeStr = d.toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit', hour12: true });
+
+  if (isToday) return `Hoy, ${timeStr}`;
+  if (isYesterday) return `Ayer, ${timeStr}`;
+  return d.toLocaleDateString('es-DO', { day: '2-digit', month: '2-digit', year: 'numeric' });
+}
+
+// Helper para clase CSS de los badges de roles
+function getRoleBadgeClass(role) {
+  const r = (role || '').toLowerCase();
+  if (r.includes('admin')) return 'pill role-admin';
+  if (r.includes('cajero')) return 'pill role-cajero';
+  if (r.includes('vendedor')) return 'pill role-vendedor';
+  if (r.includes('supervisor')) return 'pill role-supervisor';
+  return 'pill role-cajero';
+}
+
+export default function UserTable() {
+  const {
+    users,
+    loading,
+    handleToggleStatus,
+    handleDeleteUser,
+    openEditModal,
+    openResetPasswordModal,
+    openDetailDrawer
+  } = useUsers();
+
+  if (loading && users.length === 0) {
+    return (
+      <div className="table-card" style={{ padding: '40px', textAlign: 'center', color: 'var(--ink-faint)' }}>
+        Cargando usuarios...
+      </div>
+    );
+  }
+
+  if (users.length === 0) {
+    return (
+      <div className="table-card" style={{ padding: '50px', textAlign: 'center' }}>
+        <p style={{ fontSize: '15px', color: 'var(--ink-soft)', marginBottom: '8px' }}>
+          No se encontraron usuarios con los filtros aplicados.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="table-responsive">
+      <table>
+        <thead>
+          <tr>
+            <th>Usuario</th>
+            <th>Rol</th>
+            <th>Super</th>
+            <th>Empresa</th>
+            <th>Estatus</th>
+            <th>Último acceso</th>
+            <th style={{ textAlign: 'right' }}>Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          {users.map((u) => {
+            const initials = getInitials(u.firstName, u.lastName, u.fullName);
+            const avatarBg = getAvatarBg(initials, u.id);
+
+            return (
+              <tr key={u.id}>
+                {/* Usuario (Avatar + Nombre + Email) */}
+                <td>
+                  <div className="user-cell">
+                    <div className="user-avatar" style={{ background: avatarBg }}>
+                      {initials}
+                    </div>
+                    <div>
+                      <div className="user-name">{u.fullName || `${u.firstName} ${u.lastName}`}</div>
+                      <div className="user-email">{u.email}</div>
+                    </div>
+                  </div>
+                </td>
+
+                {/* Rol */}
+                <td>
+                  <span className={getRoleBadgeClass(u.role)}>
+                    {u.role}
+                  </span>
+                </td>
+
+                <td>
+                  <span className={`super-badge ${u.isSuperUser === true ? 'enabled' : ''}`}>
+                    {u.isSuperUser === true ? 'Sí' : 'No'}
+                  </span>
+                </td>
+
+                {/* Empresa */}
+                <td>
+                  <span style={{ color: 'var(--ink)' }}>
+                    {u.companyName || (u.companyId ? (u.companyId === 1 ? 'CuadreEnv, SRL' : u.companyId === 2 ? 'Sucursal Este' : 'Almacén Central') : <span style={{ color: '#4B3FDE', fontWeight: 600, fontSize: '0.78rem' }}>⚡ Sin Empresa (Onboarding)</span>)}
+                  </span>
+                </td>
+
+                {/* Estatus con Switch Toggle */}
+                <td>
+                  <div
+                    className="status-toggle"
+                    onClick={() => handleToggleStatus(u)}
+                    title={`Click para ${u.active ? 'desactivar' : 'activar'}`}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => e.key === 'Enter' && handleToggleStatus(u)}
+                    aria-label={`Estado actual: ${u.active ? 'Activo' : 'Inactivo'}. Presiona para cambiar.`}
+                  >
+                    <div className={`switch ${u.active ? 'on' : 'off'}`} />
+                    <span className={`status-label ${u.active ? 'on' : 'off'}`}>
+                      {u.active ? 'Activo' : 'Inactivo'}
+                    </span>
+                  </div>
+                </td>
+
+                {/* Último acceso */}
+                <td>
+                  <span className="last-login">{formatLastLogin(u.lastLoginAt)}</span>
+                </td>
+
+                {/* Acciones */}
+                <td>
+                  <div className="actions-cell">
+                    {/* Editar */}
+                    <button
+                      type="button"
+                      className="act-btn edit"
+                      title="Editar usuario"
+                      onClick={() => openEditModal(u)}
+                      aria-label={`Editar usuario ${u.fullName}`}
+                    >
+                      <IconEdit size={15} />
+                    </button>
+
+                    {/* Restablecer Contraseña */}
+                    <button
+                      type="button"
+                      className="act-btn key"
+                      title="Restablecer contraseña"
+                      onClick={() => openResetPasswordModal(u)}
+                      aria-label={`Restablecer contraseña de ${u.fullName}`}
+                    >
+                      <IconKey size={15} />
+                    </button>
+
+                    {/* Ver Detalle / Auditoría */}
+                    <button
+                      type="button"
+                      className="act-btn"
+                      title="Ver detalle"
+                      onClick={() => openDetailDrawer(u)}
+                      aria-label={`Ver detalles de ${u.fullName}`}
+                    >
+                      <IconEye size={15} />
+                    </button>
+
+                    {/* Si está inactivo se puede mostrar el icono de peligro/eliminar */}
+                    <button
+                      type="button"
+                      className="act-btn danger"
+                      title="Eliminar usuario"
+                      onClick={() => handleDeleteUser(u)}
+                      aria-label={`Eliminar usuario ${u.fullName}`}
+                    >
+                      <IconTrash size={15} />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}

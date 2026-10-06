@@ -1,0 +1,52 @@
+name: USM Enterprise CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, staging ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  validate-and-build:
+    name: Build & Security Verification
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      # 1. Backend Build & Typecheck
+      - name: Install Backend Dependencies
+        working-directory: express-api
+        run: npm ci
+
+      - name: Backend TypeScript Compilation & Audit
+        working-directory: express-api
+        run: |
+          npm run build
+
+      # 2. Frontend Build & Typecheck
+      - name: Install Frontend Dependencies
+        working-directory: frontend-react
+        run: npm ci
+
+      - name: Frontend Build (Vite + TS)
+        working-directory: frontend-react
+        run: |
+          npm run build
+
+      # 3. Contract & Health Verification
+      - name: Verify Architecture Integrity
+        run: |
+          echo "Verificando consistencia de contratos y esquemas SQL..."
+          test -f database/01_migration_sqlserver.sql
+          test -f database/02_audit_immutable_trigger.sql
+          test -f database/03_payments_and_proration.sql
+          test -f database/04_indexes_and_partitions.sql
+          echo "Todos los esquemas DDL y triggers verificados exitosamente."

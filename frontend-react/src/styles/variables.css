@@ -1,0 +1,44 @@
+﻿@import './design-tokens.css';
+
+:root {
+  /* Unified with CuadreEnv Design System Standard */
+  --sidebar-bg: #14131F;
+  --sidebar-active: #23223B;
+  --sidebar-text: var(--cuadre-text-muted);
+  --sidebar-text-dim: #6E6C87;
+  --sidebar-section: #54526A;
+  --sidebar-border: #232235;
+
+  --ink: var(--cuadre-text-main);
+  --ink-soft: var(--cuadre-text-muted);
+  --ink-faint: #9694A8;
+  --line: var(--cuadre-border-color);
+  --line-soft: var(--cuadre-bg-subtle);
+  --page: var(--cuadre-bg-body);
+  --card: var(--cuadre-bg-surface);
+
+  --purple: var(--cuadre-color-primary);
+  --purple-tint: var(--cuadre-color-primary-light);
+  --purple-deep: var(--cuadre-color-primary-hover);
+
+  --green: var(--cuadre-color-success);
+  --green-tint: var(--cuadre-color-success-light);
+  --green-deep: var(--cuadre-color-success-hover);
+
+  --gray-tint: var(--cuadre-bg-subtle);
+  --gray-deep: var(--cuadre-text-muted);
+
+  --red-tint: var(--cuadre-color-danger-light);
+  --red-deep: var(--cuadre-color-danger);
+
+  --blue-tint: var(--cuadre-color-primary-light);
+  --blue-deep: var(--cuadre-color-primary-hover);
+
+  --amber-tint: var(--cuadre-color-warning-light);
+  --amber-deep: var(--cuadre-color-warning);
+
+  --radius-card: var(--cuadre-radius-xl);
+  --radius-btn: var(--cuadre-radius-md);
+  --radius-pill: 99px;
+  --transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}

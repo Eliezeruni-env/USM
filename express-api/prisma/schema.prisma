@@ -1,0 +1,63 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String         @id @default(uuid())
+  clerkUserId   String?        @unique
+  email         String         @unique
+  firstName     String?
+  lastName      String?
+  isActive      Boolean        @default(true)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  
+  projects      UserProject[]
+  payments      Payment[]
+}
+
+model Project {
+  id            String         @id @default(uuid())
+  name          String
+  domainUrl     String?
+  type          String
+  isActive      Boolean        @default(true)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  users         UserProject[]
+  payments      Payment[]
+}
+
+model UserProject {
+  userId        String
+  projectId     String
+  assignedAt    DateTime       @default(now())
+
+  user          User           @relation(fields: [userId], references: [id])
+  project       Project        @relation(fields: [projectId], references: [id])
+
+  @@id([userId, projectId])
+}
+
+model Payment {
+  id            String         @id @default(uuid())
+  amount        Float
+  status        String
+  method        String?
+  dueDate       DateTime?
+  paidAt        DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  userId        String
+  user          User           @relation(fields: [userId], references: [id])
+  
+  projectId     String?
+  project       Project?       @relation(fields: [projectId], references: [id])
+}

@@ -1,0 +1,12 @@
+{
+    "name": "cuadreenv-usm",
+    "private": true,
+    "scripts": {
+        "start": "concurrently --kill-others-on-fail --names \"BACKEND,FRONTEND\" --prefix-colors \"cyan,green\" \"npm --prefix express-api run dev\" \"npm --prefix frontend-react run dev\"",
+        "dev": "concurrently --kill-others-on-fail --names \"BACKEND,FRONTEND\" --prefix-colors \"cyan,green\" \"npm --prefix express-api run dev\" \"npm --prefix frontend-react run dev\"",
+        "build": "npm --prefix express-api run build && npm --prefix frontend-react run build"
+    },
+    "devDependencies": {
+        "concurrently": "^9.1.2"
+    }
+}

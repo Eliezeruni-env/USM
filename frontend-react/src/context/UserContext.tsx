@@ -1,0 +1,403 @@
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+  ReactNode
+} from "react";
+import { userService } from "../services/userService";
+import { projectService } from "../services/projectService";
+import { User, ToastNotification } from "../types";
+
+export interface UserFilters {
+  q: string;
+  role: string;
+  active: string;
+  companyId: string;
+  projectId: string;
+}
+
+export interface UserStats {
+  total: number;
+  active: number;
+  inactive: number;
+  activeSessionsToday: number;
+  deleted?: number;
+  [key: string]: any;
+}
+
+export interface UserContextType {
+  users: User[];
+  totalUsers: number;
+  totalPages: number;
+  page: number;
+  setPage: React.Dispatch<React.SetStateAction<number>> | ((page: any) => void);
+  pageSize: number;
+  setPageSize: React.Dispatch<React.SetStateAction<number>> | ((size: any) => void);
+  userView: string;
+  handleUserViewChange: (view: string) => void;
+  loading: boolean;
+  error: string | null;
+  filters: UserFilters;
+  stats: UserStats;
+  roles: any[];
+  companies: any[];
+  projects: any[];
+  handleFilterChange: (name: string, value: any) => void;
+  handleClearFilters: () => void;
+  handleToggleStatus: (user: User) => void;
+  userToToggleStatus: User | null;
+  statusModalOpen: boolean;
+  isUpdatingStatus: boolean;
+  openStatusModal: (user: User) => void;
+  closeStatusModal: () => void;
+  confirmToggleStatus: (options: { reason: string; notifyEmail: boolean; notes?: string }) => Promise<void>;
+  handleDeleteUser: (user: User) => void;
+  userToDelete: User | null;
+  isDeletingUser: boolean;
+  confirmDeleteUser: () => Promise<void>;
+  cancelDeleteUser: () => void;
+  fetchUsers: () => Promise<void>;
+  isModalOpen: boolean;
+  setIsModalOpen: (open: boolean) => void;
+  modalMode: 'create' | 'edit';
+  currentUser: User | null;
+  openCreateModal: () => void;
+  openEditModal: (user: User) => void;
+  isResetOpen: boolean;
+  setIsResetOpen: (open: boolean) => void;
+  userToReset: User | null;
+  openResetPasswordModal: (user: User) => void;
+  isDrawerOpen: boolean;
+  setIsDrawerOpen: (open: boolean) => void;
+  drawerUser: User | null;
+  openDetailDrawer: (user: User) => void;
+  toasts: ToastNotification[];
+  showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
+}
+
+const UserContext = createContext<UserContextType | undefined>(undefined);
+
+export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  const [users, setUsers] = useState<User[]>([]);
+  const [totalUsers, setTotalUsers] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [hasSession, setHasSession] = useState(() =>
+    Boolean(sessionStorage.getItem("accessToken")),
+  );
+  const [userView, setUserView] = useState("active");
+
+  // Filtros
+  const [filters, setFilters] = useState<UserFilters>({
+    q: "",
+    role: "Todos los roles",
+    active: "Todos",
+    companyId: "Todas",
+    projectId: "Todos",
+  });
+
+  // Estadísticas
+  const [stats, setStats] = useState<UserStats>({
+    total: 0,
+    active: 0,
+    inactive: 0,
+    activeSessionsToday: 0,
+  });
+
+  // Catálogos
+  const [roles, setRoles] = useState<any[]>([]);
+  const [companies, setCompanies] = useState<any[]>([]);
+  const [projects, setProjects] = useState<any[]>([]);
+
+  // Modales
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [modalMode, setModalMode] = useState<'create' | 'edit'>("create");
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+
+  const [isResetOpen, setIsResetOpen] = useState(false);
+  const [userToReset, setUserToReset] = useState<User | null>(null);
+
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [drawerUser, setDrawerUser] = useState<User | null>(null);
+
+  const [userToDelete, setUserToDelete] = useState<User | null>(null);
+  const [isDeletingUser, setIsDeletingUser] = useState(false);
+
+  // Modal de Señal / Confirmación de Bloqueo o Reactivación
+  const [userToToggleStatus, setUserToToggleStatus] = useState<User | null>(null);
+  const [statusModalOpen, setStatusModalOpen] = useState(false);
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+
+  // Toasts
+  const [toasts, setToasts] = useState<ToastNotification[]>([]);
+
+  const showToast = useCallback((message: string, type: 'success' | 'error' | 'info' = "success") => {
+    const id = Date.now();
+    setToasts((prev) => [...prev, { id, message, type }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4000);
+  }, []);
+
+  const handleUserViewChange = (view: string) => {
+    setUserView(view);
+    setPage(1);
+  };
+
+  const fetchUsers = useCallback(async () => {
+    if (!hasSession) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const activeFilter =
+        userView === "active" ? true : userView === "inactive" ? false : null;
+
+      const params: Record<string, any> = {
+        page,
+        pageSize,
+        q: filters.q || undefined,
+        role: filters.role !== "Todos los roles" ? filters.role : undefined,
+        companyId: filters.companyId !== "Todas" ? filters.companyId : undefined,
+        projectId: filters.projectId !== "Todos" ? filters.projectId : undefined,
+      };
+
+      if (activeFilter !== null) {
+        params.active = activeFilter;
+      }
+
+      const data =
+        userView === "deleted"
+          ? await userService.listDeleted(params)
+          : await userService.list(params);
+
+      setUsers(data.items || []);
+      setTotalUsers(data.total || 0);
+      setTotalPages(data.totalPages || 1);
+
+      if (data.stats) {
+        setStats(data.stats);
+      }
+    } catch (err: any) {
+      setError(err.message || "Error al cargar usuarios");
+      showToast(err.message || "Error al cargar usuarios", "error");
+    } finally {
+      setLoading(false);
+    }
+  }, [page, pageSize, filters, hasSession, userView, showToast]);
+
+  const loadCatalogs = useCallback(async () => {
+    if (!hasSession) return;
+    try {
+      const [r, c, p] = await Promise.all([
+        userService.getRoles().catch(() => []),
+        userService.getCompanies().catch(() => []),
+        projectService.getProjects().catch(() => []),
+      ]);
+      setRoles(r || []);
+      setCompanies(c || []);
+      setProjects(p || []);
+    } catch (err: any) {
+      console.error("Error loading catalogs:", err);
+    }
+  }, [hasSession]);
+
+  useEffect(() => {
+    const handleLogin = () => {
+      setHasSession(true);
+      fetchUsers();
+      loadCatalogs();
+    };
+    const handleLogout = () => {
+      setHasSession(false);
+      setUsers([]);
+      setTotalUsers(0);
+      setTotalPages(1);
+      setRoles([]);
+      setCompanies([]);
+      setProjects([]);
+    };
+
+    window.addEventListener("auth:login", handleLogin);
+    window.addEventListener("auth:logout", handleLogout);
+
+    if (hasSession) {
+      fetchUsers();
+      loadCatalogs();
+    }
+
+    return () => {
+      window.removeEventListener("auth:login", handleLogin);
+      window.removeEventListener("auth:logout", handleLogout);
+    };
+  }, [fetchUsers, loadCatalogs, hasSession]);
+
+  const handleFilterChange = (name: string, value: any) => {
+    setFilters((prev) => ({ ...prev, [name]: value }));
+    setPage(1);
+  };
+
+  const handleClearFilters = () => {
+    setFilters({
+      q: "",
+      role: "Todos los roles",
+      active: "Todos",
+      companyId: "Todas",
+      projectId: "Todos",
+    });
+    setPage(1);
+  };
+
+  const openStatusModal = (user: User) => {
+    setUserToToggleStatus(user);
+    setStatusModalOpen(true);
+  };
+
+  const closeStatusModal = () => {
+    if (!isUpdatingStatus) {
+      setStatusModalOpen(false);
+      setUserToToggleStatus(null);
+    }
+  };
+
+  const confirmToggleStatus = async (options: { reason: string; notifyEmail: boolean; notes?: string }) => {
+    if (!userToToggleStatus) return;
+    setIsUpdatingStatus(true);
+    try {
+      const newStatus = !userToToggleStatus.active;
+      await userService.toggleStatus(userToToggleStatus.id, newStatus, options);
+      setUsers(prev => prev.map(u => u.id === userToToggleStatus.id ? { ...u, active: newStatus } : u));
+      showToast(
+        `Usuario ${userToToggleStatus.fullName || userToToggleStatus.userName} ${newStatus ? "activado" : "suspendido"} exitosamente.`
+      );
+      setStatusModalOpen(false);
+      setUserToToggleStatus(null);
+      fetchUsers();
+    } catch (err: any) {
+      showToast(err.message || 'Error al cambiar estatus de usuario', "error");
+    } finally {
+      setIsUpdatingStatus(false);
+    }
+  };
+
+  const handleToggleStatus = (user: User) => {
+    openStatusModal(user);
+  };
+
+  const handleDeleteUser = (user: User) => {
+    setUserToDelete(user);
+  };
+
+  const confirmDeleteUser = async () => {
+    if (!userToDelete) return;
+    setIsDeletingUser(true);
+    try {
+      await userService.delete(userToDelete.id);
+      setUsers(prev => prev.filter(u => u.id !== userToDelete.id));
+      setTotalUsers(prev => Math.max(0, prev - 1));
+      showToast(`Usuario ${userToDelete.fullName} eliminado exitosamente.`);
+      setUserToDelete(null);
+      fetchUsers();
+    } catch (err: any) {
+      showToast(err.message || "Error al eliminar usuario", "error");
+    } finally {
+      setIsDeletingUser(false);
+    }
+  };
+
+  const cancelDeleteUser = () => {
+    if (!isDeletingUser) {
+      setUserToDelete(null);
+    }
+  };
+
+  const openCreateModal = () => {
+    setModalMode("create");
+    setCurrentUser(null);
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (user: User) => {
+    setModalMode("edit");
+    setCurrentUser(user);
+    setIsModalOpen(true);
+  };
+
+  const openResetPasswordModal = (user: User) => {
+    setUserToReset(user);
+    setIsResetOpen(true);
+  };
+
+  const openDetailDrawer = (user: User) => {
+    setDrawerUser(user);
+    setIsDrawerOpen(true);
+  };
+
+  return (
+    <UserContext.Provider
+      value={{
+        users,
+        totalUsers,
+        totalPages,
+        page,
+        setPage,
+        pageSize,
+        setPageSize,
+        userView,
+        handleUserViewChange,
+        loading,
+        error,
+        filters,
+        stats,
+        roles,
+        companies,
+        projects,
+        handleFilterChange,
+        handleClearFilters,
+        handleToggleStatus,
+        userToToggleStatus,
+        statusModalOpen,
+        isUpdatingStatus,
+        openStatusModal,
+        closeStatusModal,
+        confirmToggleStatus,
+        handleDeleteUser,
+        userToDelete,
+        isDeletingUser,
+        confirmDeleteUser,
+        cancelDeleteUser,
+        fetchUsers,
+        isModalOpen,
+        setIsModalOpen,
+        modalMode,
+        currentUser,
+        openCreateModal,
+        openEditModal,
+        isResetOpen,
+        setIsResetOpen,
+        userToReset,
+        openResetPasswordModal,
+        isDrawerOpen,
+        setIsDrawerOpen,
+        drawerUser,
+        openDetailDrawer,
+        toasts,
+        showToast,
+      }}
+    >
+      {children}
+    </UserContext.Provider>
+  );
+};
+
+export const useUsers = () => {
+  const context = useContext(UserContext);
+  if (!context) {
+    throw new Error("useUsers must be used within a UserProvider");
+  }
+  return context;
+};
