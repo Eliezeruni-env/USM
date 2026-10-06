@@ -390,11 +390,6 @@ export default function UserModal() {
       desc: 'Administrador de empresa en CuadreEnv SaaS. Acceso total a los módulos contratados.'
     },
     {
-      id: 'SuperAdmin',
-      name: 'SuperAdmin Global',
-      desc: 'Acceso total a UserManagement, gestión de plataformas y control de todas las empresas.'
-    },
-    {
       id: 'Supervisor',
       name: 'Supervisor de Operaciones',
       desc: 'Supervisión de operaciones, arqueo de caja, auditoría e inventario.'
@@ -429,10 +424,10 @@ export default function UserModal() {
         {/* Header */}
         <div className="panel-head">
           <div>
-            <h2>{modalMode === 'create' ? 'Nuevo Administrador de Empresa' : 'Editar Usuario'}</h2>
+            <h2>{modalMode === 'create' ? 'Nuevo Usuario / Administrador de Empresa' : 'Editar Usuario'}</h2>
             <p>
               {modalMode === 'create'
-                ? 'Registra un Administrador de Empresa (Tenant Owner) o SuperAdmin global'
+                ? 'Registra un Administrador de Empresa (Tenant Owner) o colaborador para CuadreEnv SaaS'
                 : `Modifica los datos y credenciales de ${currentUser?.fullName || currentUser?.name || 'usuario'}`}
             </p>
           </div>

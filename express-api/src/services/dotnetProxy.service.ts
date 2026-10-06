@@ -1655,7 +1655,9 @@ export const dotnetProxy: any = {
       data.temporaryPassword ||
       "Cuadre2026!";
     const passwordHash = bcrypt.hashSync(initialPass, 10);
-    const isSuper = data.role === "SuperAdmin" || Boolean(data.isSuperUser);
+    // SuperAdmin solo aplica a USM (gestionado vía Settings). Para CuadreEnv, el rol superior es Admin y nunca es SuperUser.
+    const resolvedRole = data.role === "SuperAdmin" ? "Admin" : (data.role || assignedRole);
+    const isSuper = false;
 
     const fName =
       data.firstName ||
@@ -1678,8 +1680,8 @@ export const dotnetProxy: any = {
       identification: data.identification || "",
       birthDate: data.birthDate || null,
       gender: data.gender || "Femenino",
-      role: data.role || assignedRole,
-      isSuperUser: isSuper,
+      role: resolvedRole,
+      isSuperUser: false,
       companyId: company ? company.id : null,
       companyName: company ? company.name : null,
       address: data.address || "Av. Winston Churchill #45, Piantini",
@@ -1893,8 +1895,8 @@ export const dotnetProxy: any = {
       const existsInDb = dbUsers?.some((u) => (u.Id || u.id) === numId);
       if (existsInDb) {
         const cleanFn = String(fn || "").replace(/'/g, "''");
-        const cleanLn = String(ln || "").replace(/'/g, "''");
-        const role = String(data.role || "Admin").replace(/'/g, "''");
+        const rawRole = String(data.role || "Admin");
+        const role = (rawRole === "SuperAdmin" ? "Admin" : rawRole).replace(/'/g, "''");
         const cid = parseInt(data.companyId) || 1;
         const phone = String(data.phoneNumber || data.phone || "").replace(
           /'/g,
