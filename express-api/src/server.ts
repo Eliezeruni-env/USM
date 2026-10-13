@@ -1,6 +1,7 @@
 import path from 'path';
 import fs from 'fs';
 import express, { Request, Response, NextFunction } from 'express';
+import { timingSafeEqual } from 'crypto';
 import cors from 'cors';
 import { config } from './config/env';
 import { logger } from './utils/logger';
@@ -34,7 +35,8 @@ const allowedCorsHeaders = [
   'X-SignalR-User-Agent',
   'X-Timestamp',
   'X-Nonce',
-  'X-Satellite-Key'
+  'X-Satellite-Key',
+  'X-Api-Key'
 ];
 
 app.use(cors({
@@ -177,11 +179,71 @@ app.use('/api/auth', loginRateLimiter, authRoutes);
 app.use('/v1/auth', loginRateLimiter, authRoutes);
 app.use('/api/v1/auth', loginRateLimiter, authRoutes);
 
+// Sincronización oficial de inicio de sesión e IP desde SaaS (Llamada backend-to-backend)
+import { usersController } from './controllers/users.controller';
+app.post('/api/users/login-sync', usersController.syncLogin);
+app.post('/v1/users/login-sync', usersController.syncLogin);
+app.post('/api/auth/login-sync', usersController.syncLogin);
+app.post('/v1/auth/login-sync', usersController.syncLogin);
+
 // Catálogo Canónico de Módulos (Acceso público y autenticado)
 app.get('/api/modules', rolesController.getModules);
 app.get('/v1/modules', rolesController.getModules);
 app.get('/api/roles/modules', rolesController.getModules);
 app.get('/v1/roles/modules', rolesController.getModules);
+
+// Service-to-service entitlement reads for the SaaS API.
+const matchesEntitlementsApiKey = (provided: string | undefined): boolean => {
+  const expected = config.saasEntitlementsApiKey;
+  if (!expected || !provided) return false;
+
+  const expectedBytes = Buffer.from(expected);
+  const providedBytes = Buffer.from(provided);
+  return expectedBytes.length === providedBytes.length &&
+    timingSafeEqual(expectedBytes, providedBytes);
+};
+
+const authorizeEntitlementRead = (req: Request, res: Response): boolean => {
+  if (!config.saasEntitlementsApiKey) {
+    res.status(503).json({ success: false, message: 'La clave interna de entitlements no está configurada.' });
+    return false;
+  }
+  if (!matchesEntitlementsApiKey(req.header('X-Api-Key'))) {
+    res.status(401).json({ success: false, message: 'Autenticación de servicio inválida.' });
+    return false;
+  }
+  return true;
+};
+
+app.get('/api/internal/companies/:id/modules', async (req: Request, res: Response) => {
+  if (!authorizeEntitlementRead(req, res)) return;
+  const companyId = Number(req.params.id);
+  if (!Number.isSafeInteger(companyId) || companyId <= 0) {
+    res.status(400).json({ success: false, message: 'La empresa indicada no es válida.' });
+    return;
+  }
+  try {
+    res.json({ data: await dotnetProxy.getCompanyModules(companyId) });
+  } catch (error) {
+    logger.error({ err: error, companyId }, 'No se pudieron consultar los módulos de la empresa');
+    res.status(500).json({ success: false, message: 'No se pudieron consultar los módulos de la empresa.' });
+  }
+});
+
+app.get('/api/internal/companies/:id/projects', async (req: Request, res: Response) => {
+  if (!authorizeEntitlementRead(req, res)) return;
+  const companyId = Number(req.params.id);
+  if (!Number.isSafeInteger(companyId) || companyId <= 0) {
+    res.status(400).json({ success: false, message: 'La empresa indicada no es válida.' });
+    return;
+  }
+  try {
+    res.json({ data: { projectIds: await dotnetProxy.getCompanyProjects(companyId) } });
+  } catch (error) {
+    logger.error({ err: error, companyId }, 'No se pudieron consultar los proyectos de la empresa');
+    res.status(500).json({ success: false, message: 'No se pudieron consultar los proyectos de la empresa.' });
+  }
+});
 
 // Operaciones Satélite y Auditoría SaaS (/v1/ManageRequest, /v1/approvals, /v1/dgii/606, /v1/dgii/607)
 app.use('/v1', satelliteOpsRoutes);

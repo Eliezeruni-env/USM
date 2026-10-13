@@ -73,6 +73,11 @@ export interface UserContextType {
   setIsDrawerOpen: (open: boolean) => void;
   drawerUser: User | null;
   openDetailDrawer: (user: User) => void;
+  isModulesModalOpen: boolean;
+  setIsModulesModalOpen: (open: boolean) => void;
+  userForModules: User | null;
+  openModulesModal: (user: User) => void;
+  closeModulesModal: () => void;
   toasts: ToastNotification[];
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
 }
@@ -175,7 +180,15 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           ? await userService.listDeleted(params)
           : await userService.list(params);
 
-      setUsers(data.items || []);
+      const fetchedItems = data.items || [];
+      console.log('[USM React FE] Users Loaded with AllowedModulesJson:', fetchedItems.map((u: any) => ({
+        id: u.id,
+        email: u.email,
+        role: u.role,
+        AllowedModulesJson: u.AllowedModulesJson,
+        allowedModules: u.allowedModules
+      })));
+      setUsers(fetchedItems);
       setTotalUsers(data.total || 0);
       setTotalPages(data.totalPages || 1);
 
@@ -271,9 +284,17 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       const newStatus = !userToToggleStatus.active;
       await userService.toggleStatus(userToToggleStatus.id, newStatus, options);
       setUsers(prev => prev.map(u => u.id === userToToggleStatus.id ? { ...u, active: newStatus } : u));
-      showToast(
-        `Usuario ${userToToggleStatus.fullName || userToToggleStatus.userName} ${newStatus ? "activado" : "suspendido"} exitosamente.`
-      );
+      if (!newStatus) {
+        showToast(
+          `⚠️ Usuario "${userToToggleStatus.fullName || userToToggleStatus.userName}" DESACTIVADO. Su acceso a CuadreEnv SaaS ha sido revocado y sus sesiones bloqueadas.`,
+          "info"
+        );
+      } else {
+        showToast(
+          `✅ Usuario "${userToToggleStatus.fullName || userToToggleStatus.userName}" REACTIVADO. Su acceso a CuadreEnv SaaS ha sido restaurado exitosamente.`,
+          "success"
+        );
+      }
       setStatusModalOpen(false);
       setUserToToggleStatus(null);
       fetchUsers();
@@ -337,6 +358,19 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setIsDrawerOpen(true);
   };
 
+  const [isModulesModalOpen, setIsModulesModalOpen] = useState(false);
+  const [userForModules, setUserForModules] = useState<User | null>(null);
+
+  const openModulesModal = (user: User) => {
+    setUserForModules(user);
+    setIsModulesModalOpen(true);
+  };
+
+  const closeModulesModal = () => {
+    setIsModulesModalOpen(false);
+    setUserForModules(null);
+  };
+
   return (
     <UserContext.Provider
       value={{
@@ -385,6 +419,11 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         setIsDrawerOpen,
         drawerUser,
         openDetailDrawer,
+        isModulesModalOpen,
+        setIsModulesModalOpen,
+        userForModules,
+        openModulesModal,
+        closeModulesModal,
         toasts,
         showToast,
       }}

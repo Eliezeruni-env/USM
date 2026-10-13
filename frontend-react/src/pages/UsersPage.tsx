@@ -7,6 +7,7 @@ import Pagination from '../components/Pagination';
 import UserModal from '../components/UserModal';
 import UserDetailDrawer from '../components/UserDetailDrawer';
 import ResetPasswordModal from '../components/ResetPasswordModal';
+import UserModulesModal from '../components/UserModulesModal';
 import ConfirmDeleteModal from '../components/common/ConfirmDeleteModal';
 import UserStatusConfirmModal from '../components/common/UserStatusConfirmModal';
 import { IconPlus, IconCheck, IconX } from '../components/icons/FeatherIcons';
@@ -76,6 +77,7 @@ export default function UsersPage() {
       <UserModal />
       <UserDetailDrawer />
       <ResetPasswordModal />
+      <UserModulesModal />
       <ConfirmDeleteModal
         isOpen={Boolean(userToDelete)}
         title="¿Eliminar usuario del sistema?"

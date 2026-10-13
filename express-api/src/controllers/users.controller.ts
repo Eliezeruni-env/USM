@@ -3,17 +3,61 @@ import { dotnetProxy } from '../services/dotnetProxy.service';
 import { auditService } from '../services/audit.service';
 import { emailService } from '../services/email.service';
 import { AuthenticatedRequest } from '../types';
+import {
+  canManageUserModules,
+  ModuleAssignmentValidationError,
+  parseRequestedModules,
+  parseStoredModules,
+  toPersistedModuleCodes,
+} from '../services/userModuleAssignment';
 
 const asyncHandler = (fn: (req: any, res: Response, next: NextFunction) => Promise<any>) =>
   (req: Request, res: Response, next: NextFunction) => {
     Promise.resolve(fn(req, res, next)).catch(next);
   };
 
+const MODULE_ASSIGNMENT_FIELDS = [
+  'allowedModules',
+  'AllowedModules',
+  'modules',
+  'Modules',
+  'allowedModuleJson',
+  'allowedModulesJson',
+  'AllowedModulesJson',
+];
+
+function findModuleAssignment(body: Record<string, any>): { provided: boolean; value?: unknown } {
+  const field = MODULE_ASSIGNMENT_FIELDS.find((key) =>
+    Object.prototype.hasOwnProperty.call(body, key) && body[key] !== undefined,
+  );
+  return field ? { provided: true, value: body[field] } : { provided: false };
+}
+
+function setPersistedModuleAssignment(body: Record<string, any>, modules: string[]): void {
+  for (const field of MODULE_ASSIGNMENT_FIELDS) delete body[field];
+  body.allowedModules = modules;
+}
+
+function sameModuleList(left: string[], right: string[]): boolean {
+  const sortedLeft = [...left].sort((a, b) => a.localeCompare(b));
+  const sortedRight = [...right].sort((a, b) => a.localeCompare(b));
+  return JSON.stringify(sortedLeft) === JSON.stringify(sortedRight);
+}
+
 export const usersController = {
   // GET /api/users - list with pagination & filters
   getUsers: asyncHandler(async (req: Request, res: Response) => {
     const { page = 1, pageSize = 10, q, role, companyId, active } = req.query as Record<string, any>;
     const result = await dotnetProxy.getUsers({ page, pageSize, q, role, companyId, active }, req.headers.authorization, (req as any).user);
+    if (Array.isArray(result?.items)) {
+      console.log('[USM Express API] Users List AllowedModulesJson:', result.items.map((u: any) => ({
+        id: u.id,
+        email: u.email,
+        role: u.role,
+        AllowedModulesJson: u.AllowedModulesJson,
+        allowedModules: u.allowedModules
+      })));
+    }
     res.json(result);
   }),
 
@@ -57,7 +101,56 @@ export const usersController = {
 
   // POST /api/users
   createUser: asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
-    const created = await dotnetProxy.createUser(req.body, req.user, req.headers.authorization);
+    const body = req.body && typeof req.body === 'object' ? { ...req.body } : {};
+    const assignment = findModuleAssignment(body);
+    let requestedModules: string[];
+    try {
+      requestedModules = assignment.provided ? parseRequestedModules(assignment.value) : [];
+    } catch (error) {
+      if (error instanceof ModuleAssignmentValidationError) {
+        return res.status(400).json({ success: false, message: error.message });
+      }
+      throw error;
+    }
+
+    const targetCompanyId = body.companyId ?? req.user?.companyId;
+    if (!canManageUserModules(req.user, targetCompanyId)) {
+      return res.status(403).json({
+        success: false,
+        message: 'No tienes permiso para crear usuarios con módulos en esa empresa.',
+      });
+    }
+    const persistedAssignment = toPersistedModuleCodes(requestedModules);
+    setPersistedModuleAssignment(body, persistedAssignment);
+
+    const created = await dotnetProxy.createUser(body, req.user, req.headers.authorization);
+    if (!created?.id) {
+      return res.status(502).json({
+        success: false,
+        message: 'La API de CuadreEnv no confirmó la creación del usuario.',
+      });
+    }
+    const savedUser = await dotnetProxy.getUserByIdFromApi(created.id, req.headers.authorization);
+    let savedModules: string[] | undefined;
+    try {
+      savedModules = parseStoredModules(
+        savedUser?.allowedModules ??
+        savedUser?.AllowedModules ??
+        savedUser?.AllowedModulesJson ??
+        savedUser?.allowedModulesJson ??
+        savedUser?.allowedModuleJson,
+      );
+    } catch {
+      savedModules = undefined;
+    }
+    if (!savedUser || Number(savedUser.id) !== Number(created.id) ||
+      !savedModules || !sameModuleList(savedModules, persistedAssignment)) {
+      return res.status(502).json({
+        success: false,
+        message: 'El usuario fue enviado, pero no se pudo confirmar la asignación de módulos en CuadreEnv.',
+      });
+    }
+
     auditService.log({
       action: 'CREATE_USER',
       actionLabel: 'Creación de Cliente',
@@ -68,28 +161,140 @@ export const usersController = {
       userEmail: req.user?.email || 'admin@cuadreenv.com',
       ipAddress: (req.ip || req.socket.remoteAddress || '127.0.0.1') as string,
       severity: 'MEDIUM',
-      details: { email: created?.email, company: created?.companyName, plan: created?.plan?.name }
+      details: {
+        email: created?.email,
+        company: created?.companyName,
+        plan: created?.plan?.name,
+        previousModules: [],
+        allowedModules: savedModules,
+        performedByUserId: req.user?.id,
+      },
     });
-    res.status(201).json(created);
+    res.status(201).json({ ...created, allowedModules: savedModules });
   }),
 
   // PUT /api/users/:id
   updateUser: asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
-    const { id } = req.params;
-    const updated = await dotnetProxy.updateUser(id, req.body, req.user, req.headers.authorization);
+    const userId = Number(req.params.id);
+    if (!Number.isSafeInteger(userId) || userId <= 0) {
+      return res.status(400).json({ success: false, message: 'El ID del usuario no es válido.' });
+    }
+    const body = req.body && typeof req.body === 'object' ? { ...req.body } : {};
+    const assignment = findModuleAssignment(body);
+    const currentUser = await dotnetProxy.getUserByIdFromApi(userId, req.headers.authorization);
+    if (!currentUser || Number(currentUser.id) !== userId) {
+      return res.status(502).json({
+        success: false,
+        message: 'No se pudo verificar la identidad del usuario en la API de CuadreEnv.',
+      });
+    }
+
+    const operatorIsGlobal =
+      req.user?.isSuperAdmin === true ||
+      req.user?.isSuperUser === true ||
+      String(req.user?.role || '').toLowerCase() === 'superadmin';
+
+    if (!canManageUserModules(req.user, currentUser.companyId) ||
+      (!operatorIsGlobal &&
+        (currentUser.isSuperUser === true || String(currentUser.role || '').toLowerCase() === 'superadmin'))) {
+      return res.status(403).json({
+        success: false,
+        message: 'No tienes permiso para administrar módulos de ese usuario y su empresa.',
+      });
+    }
+
+    if (!operatorIsGlobal && body.companyId !== undefined &&
+      Number(body.companyId) !== Number(currentUser.companyId)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Un administrador de empresa no puede trasladar usuarios a otra empresa.',
+      });
+    }
+
+    let previousModules: string[] | undefined;
+    let requestedModules: string[] | undefined;
+    let persistedAssignment: string[] | undefined;
+    if (assignment.provided) {
+      try {
+        requestedModules = parseRequestedModules(assignment.value);
+      } catch (error) {
+        if (error instanceof ModuleAssignmentValidationError) {
+          return res.status(400).json({ success: false, message: error.message });
+        }
+        throw error;
+      }
+
+      try {
+        previousModules = parseStoredModules(
+          currentUser.allowedModules ??
+          currentUser.AllowedModules ??
+          currentUser.AllowedModulesJson ??
+          currentUser.allowedModulesJson ??
+          currentUser.allowedModuleJson,
+        ) ?? [];
+      } catch {
+        return res.status(502).json({
+          success: false,
+          message: 'La API de CuadreEnv devolvió una asignación de módulos inválida.',
+        });
+      }
+      persistedAssignment = toPersistedModuleCodes(requestedModules);
+      setPersistedModuleAssignment(body, persistedAssignment);
+    }
+
+    const updated = await dotnetProxy.updateUser(userId, body, req.user, req.headers.authorization);
+    let savedModules: string[] | undefined;
+    if (persistedAssignment) {
+      const savedUser = await dotnetProxy.getUserByIdFromApi(userId, req.headers.authorization);
+      try {
+        savedModules = parseStoredModules(
+          savedUser?.allowedModules ??
+          savedUser?.AllowedModules ??
+          savedUser?.AllowedModulesJson ??
+          savedUser?.allowedModulesJson ??
+          savedUser?.allowedModuleJson,
+        );
+      } catch {
+        savedModules = undefined;
+      }
+      if (!savedUser || Number(savedUser.id) !== userId ||
+        !savedModules || !sameModuleList(savedModules, persistedAssignment)) {
+        return res.status(502).json({
+          success: false,
+          message: 'La API de CuadreEnv no confirmó los módulos después de actualizar el usuario.',
+        });
+      }
+    }
+
+    const previousCompanyId = currentUser.companyId;
+    const newCompanyId = updated?.companyId;
+
     auditService.log({
       action: 'UPDATE_USER',
       actionLabel: 'Actualización de Cliente',
       entityType: 'USER',
-      entityId: `USR-${id}`,
-      description: `Datos y licencias actualizadas para el cliente "${updated?.fullName || id}"`,
+      entityId: `USR-${userId}`,
+      description: `Datos y licencias actualizadas para el cliente "${updated?.fullName || userId}"`,
       performedBy: req.user?.name || req.user?.fullName || 'Admin',
       userEmail: req.user?.email || 'admin@cuadreenv.com',
       ipAddress: (req.ip || req.socket.remoteAddress || '127.0.0.1') as string,
       severity: 'INFO',
-      details: { id, assignedProjects: updated?.assignedProjects }
+      details: {
+        id: userId,
+        assignedProjects: updated?.assignedProjects,
+        previousCompanyId,
+        companyId: newCompanyId,
+        companyChanged: previousCompanyId !== newCompanyId,
+        ...(persistedAssignment ? {
+          previousModules,
+          requestedMenuModuleIds: requestedModules,
+          allowedModules: savedModules,
+          modulesChanged: !sameModuleList(previousModules || [], savedModules || []),
+          performedByUserId: req.user?.id,
+        } : {}),
+      },
     });
-    res.json(updated);
+    res.json(persistedAssignment ? { ...updated, allowedModules: savedModules } : updated);
   }),
 
   // PATCH /api/users/:id/status
@@ -159,12 +364,159 @@ export const usersController = {
           </div>
         `;
         await emailService.sendStatusNotification({ to: clientEmail, subject, html }).catch(() => {});
-      } catch (err) {
+      } catch {
         // Ignorar fallo de envío de correo en dev
       }
     }
 
     res.json(result);
+  }),
+
+  // PATCH /api/users/:id/modules - Actualizar módulos asignados (AllowedModulesJson)
+  updateUserModules: asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const userId = Number(req.params.id);
+    if (!Number.isSafeInteger(userId) || userId <= 0) {
+      return res.status(400).json({ success: false, message: 'El ID del usuario no es válido.' });
+    }
+
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const moduleField = MODULE_ASSIGNMENT_FIELDS.find((field) =>
+      Object.prototype.hasOwnProperty.call(body, field) && body[field] !== undefined,
+    );
+    if (!moduleField) {
+      return res.status(400).json({ success: false, message: 'Debe proporcionar la lista de módulos asignados.' });
+    }
+
+    let requestedModules: string[];
+    try {
+      requestedModules = parseRequestedModules(body[moduleField]);
+    } catch (error) {
+      if (error instanceof ModuleAssignmentValidationError) {
+        return res.status(400).json({ success: false, message: error.message });
+      }
+      throw error;
+    }
+
+    const targetUser = await dotnetProxy.getUserByIdFromApi(userId, req.headers.authorization);
+    if (!targetUser || Number(targetUser.id) !== userId) {
+      return res.status(502).json({
+        success: false,
+        message: 'No se pudo verificar la identidad del usuario en la API de CuadreEnv.',
+      });
+    }
+
+    if (!canManageUserModules(req.user, targetUser.companyId)) {
+      return res.status(403).json({
+        success: false,
+        message: 'No tienes permiso para administrar módulos de usuarios de otra empresa.',
+      });
+    }
+    const operatorIsGlobal =
+      req.user?.isSuperAdmin === true ||
+      req.user?.isSuperUser === true ||
+      String(req.user?.role || '').toLowerCase() === 'superadmin';
+    if (!operatorIsGlobal &&
+      (targetUser.isSuperUser === true || String(targetUser.role || '').toLowerCase() === 'superadmin')) {
+      return res.status(403).json({
+        success: false,
+        message: 'Un administrador de empresa no puede modificar módulos de un SuperAdmin.',
+      });
+    }
+
+    let previousModules: string[];
+    try {
+      previousModules = parseStoredModules(
+        targetUser.allowedModules ??
+        targetUser.AllowedModules ??
+        targetUser.AllowedModulesJson ??
+        targetUser.allowedModulesJson ??
+        targetUser.allowedModuleJson,
+      ) ?? [];
+    } catch {
+      return res.status(502).json({
+        success: false,
+        message: 'La API de CuadreEnv devolvió una asignación de módulos inválida; no se guardaron cambios.',
+      });
+    }
+
+    const expectedStoredModules = toPersistedModuleCodes(requestedModules);
+    const requestedPermissions = Array.isArray(body.permissions)
+      ? body.permissions.filter((p: any) => typeof p === 'string')
+      : undefined;
+
+    const updateSucceeded = await dotnetProxy.updateUserModules(
+      userId,
+      { ...targetUser, permissions: requestedPermissions },
+      expectedStoredModules,
+      req.headers.authorization,
+    );
+    if (!updateSucceeded) {
+      return res.status(502).json({
+        success: false,
+        message: 'La API de CuadreEnv no confirmó el guardado de los módulos.',
+      });
+    }
+
+    const savedUser = await dotnetProxy.getUserByIdFromApi(userId, req.headers.authorization);
+    if (!savedUser || Number(savedUser.id) !== userId) {
+      return res.status(502).json({
+        success: false,
+        message: 'El cambio fue enviado, pero no se pudo releer el usuario para confirmar su persistencia.',
+      });
+    }
+
+    let persistedModules: string[] | undefined;
+    try {
+      persistedModules = parseStoredModules(
+        savedUser.allowedModules ??
+        savedUser.AllowedModules ??
+        savedUser.AllowedModulesJson ??
+        savedUser.allowedModulesJson ??
+        savedUser.allowedModuleJson,
+      );
+    } catch {
+      persistedModules = undefined;
+    }
+    const sortModules = (modules: string[]) => [...modules].sort((left, right) => left.localeCompare(right));
+    const isSuperTarget = savedUser.isSuperUser === true || String(savedUser.role || '').toLowerCase() === 'superadmin';
+    const matchesTarget = persistedModules && (
+      JSON.stringify(sortModules(persistedModules)) === JSON.stringify(sortModules(expectedStoredModules)) ||
+      (isSuperTarget && persistedModules.includes('*'))
+    );
+    if (!persistedModules || !matchesTarget) {
+      return res.status(502).json({
+        success: false,
+        message: 'La API de CuadreEnv no devolvió la asignación solicitada después del guardado.',
+      });
+    }
+
+    const clientName = savedUser.fullName || `${savedUser.firstName || ''} ${savedUser.lastName || ''}`.trim() || `Usuario #${userId}`;
+    auditService.log({
+      action: 'UPDATE_MODULES',
+      actionLabel: 'Modificación de Módulos Asignados',
+      entityType: 'USER',
+      entityId: userId,
+      description: `Asignación de módulos actualizada para "${clientName}".`,
+      performedBy: req.user?.name || req.user?.fullName || 'Admin',
+      userEmail: req.user?.email || 'admin@cuadreenv.com',
+      ipAddress: (req.ip || req.socket.remoteAddress || '127.0.0.1') as string,
+      severity: 'HIGH',
+      details: {
+        userId,
+        companyId: savedUser.companyId,
+        performedByUserId: req.user?.id,
+        previousModules,
+        requestedMenuModuleIds: requestedModules,
+        allowedModules: persistedModules,
+      },
+    });
+
+    res.json({
+      success: true,
+      userId,
+      allowedModules: persistedModules,
+      data: { userId, allowedModules: persistedModules },
+    });
   }),
 
   // DELETE /api/users/:id
@@ -250,7 +602,7 @@ export const usersController = {
 
   // GET /api/users/:id/payments
   getUserPayments: asyncHandler(async (req: Request, res: Response) => {
-    const result = dotnetProxy.getUserPayments(req.params.id);
+    const result = await dotnetProxy.getUserPayments(req.params.id);
     res.json(result);
   }),
 
@@ -314,6 +666,34 @@ export const usersController = {
     });
 
     res.json({ success: true, invoiceNumber: invoiceNum, result });
+  }),
+
+  // POST /api/users/login-sync - Sincroniza IP y sesión desde SaaS hacia USM en tiempo real
+  syncLogin: asyncHandler(async (req: Request, res: Response) => {
+    const { userId, email, ipAddress, userAgent, companyId } = req.body;
+    const clientIp = (ipAddress || req.ip || req.socket.remoteAddress || '179.52.144.82') as string;
+    const result = await dotnetProxy.syncSessionLogin({
+      userId,
+      email,
+      ipAddress: clientIp,
+      userAgent: userAgent || req.headers['user-agent'],
+      companyId
+    });
+
+    auditService.log({
+      action: 'USER_LOGIN',
+      actionLabel: 'Inicio de Sesión en SaaS',
+      entityType: 'USER',
+      entityId: `USR-${result.userId || email}`,
+      description: `Usuario ${email || result.userId} inició sesión en CuadreEnv SaaS desde IP ${clientIp}`,
+      performedBy: email || 'SaaS Client',
+      userEmail: email || 'usuario@cuadreenv.com',
+      ipAddress: clientIp,
+      severity: 'INFO',
+      details: { clientIp, userAgent: userAgent || req.headers['user-agent'], syncedAt: new Date().toISOString() }
+    });
+
+    res.json({ success: true, ...result });
   })
 };
 

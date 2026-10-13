@@ -358,19 +358,19 @@ export const rbacService = {
   /**
    * Resuelve los claims de módulos y permisos a estampar en el JWT para un usuario.
    * Regla de Negocio:
-   * 1. Si es SuperAdmin, isSuperUser o rol Admin/SuperAdmin -> modules: ['*'], permissions: ['*']
-   * 2. Si es rol personalizado o de catálogo -> obtiene modules y permissions correspondientes
+   * 1. Solo SuperAdmin/isSuperUser recibe acceso global.
+   * 2. Los demás usuarios reciben únicamente los módulos asignados directamente.
    */
-  resolveUserAccess(user: { role?: string; companyId?: number; isSuperUser?: boolean }): {
+  resolveUserAccess(user: { role?: string; companyId?: number; isSuperUser?: boolean; modulesExplicitlyAssigned?: boolean; allowedModules?: unknown; modules?: unknown; AllowedModulesJson?: unknown; allowedModuleJson?: unknown; allowedModulesJson?: unknown }): {
     modules: string[];
     permissions: string[];
     allowedModules: string[];
   } {
-    const userRole = (user.role || '').trim();
-    const isSuper = !!user.isSuperUser || userRole.toLowerCase() === 'superadmin';
-    const isAdmin = userRole.toLowerCase() === 'admin';
+    const userRole = (user.role || '').trim().toLowerCase();
+    const isSuper = !!user.isSuperUser || userRole === 'superadmin';
 
-    if (isSuper || isAdmin) {
+    // 1. Si es SuperAdmin del sistema global, acceso total irrestricto con wildcard '*'
+    if (isSuper) {
       return {
         modules: ['*'],
         permissions: ['*'],
@@ -378,51 +378,82 @@ export const rbacService = {
       };
     }
 
-    // Buscar en catálogo de roles por nombre y tenant
-    const matchedRole = this.findRoleByNameAndCompany(userRole, Number(user.companyId || 0));
+    // 2. Módulos explícitos prevalecen sobre el rol; ["*"] solo si es SuperAdmin, [] es un valor válido.
+    const moduleFields: Array<keyof typeof user> = [
+      'AllowedModulesJson',
+      'allowedModulesJson',
+      'allowedModuleJson',
+      'allowedModules',
+      'modules'
+    ];
+    const hasModuleFields = user.modulesExplicitlyAssigned !== false &&
+      moduleFields.some(key => user[key] !== undefined && user[key] !== null);
+    const rawModules = user.modulesExplicitlyAssigned === false
+      ? undefined
+      : moduleFields.map(key => user[key]).find(value => value !== undefined && value !== null);
+    let explicitMods: string[] | null = null;
 
-    if (matchedRole) {
+    if (user.modulesExplicitlyAssigned === true || hasModuleFields) {
+      if (typeof rawModules === 'string') {
+        const trimmed = rawModules.trim();
+        if (trimmed === '*' || trimmed === 'ALL' || trimmed === 'all') {
+          explicitMods = isSuper ? ['*'] : [];
+        } else {
+          try {
+            const parsed: unknown = JSON.parse(rawModules);
+            explicitMods = Array.isArray(parsed)
+              ? (parsed as any[]).map(m => String(m || '').trim()).filter(Boolean)
+              : [];
+          } catch {
+            explicitMods = [];
+          }
+        }
+      } else if (Array.isArray(rawModules)) {
+        explicitMods = (rawModules as any[]).map(m => String(m || '').trim()).filter(Boolean);
+      } else if (user.modulesExplicitlyAssigned === true) {
+        explicitMods = [];
+      }
+    }
+
+    if (explicitMods !== null) {
+      const isWildcard = explicitMods.includes('*') || explicitMods.includes('ALL') || explicitMods.includes('all');
+      if (isWildcard) {
+        if (isSuper) {
+          return {
+            modules: ['*'],
+            permissions: ['*'],
+            allowedModules: ['*']
+          };
+        }
+        // Usuario normal no puede heredar wildcard '*'
+        explicitMods = explicitMods.filter(m => m !== '*' && m !== 'ALL' && m !== 'all');
+      }
+
+      // Conservar los módulos literales en el orden lógico recibido sin convertir a padres
+      const literalMods = [...new Set(explicitMods)];
+
+      const rawExplicitPerms = (user as any).permissions ?? (user as any).Permissions;
+      let userPerms: string[] = [];
+      if (Array.isArray(rawExplicitPerms) && rawExplicitPerms.length > 0) {
+        userPerms = rawExplicitPerms.filter((p): p is string => typeof p === 'string');
+      } else {
+        userPerms = literalMods.flatMap(m => [
+          `${m}:view`, `${m}:create`, `${m}:edit`, `${m}:delete`, `${m}:approve`, `${m}:export`
+        ]);
+      }
+
       return {
-        modules: [...matchedRole.modules],
-        permissions: [...matchedRole.permissions],
-        allowedModules: [...matchedRole.modules]
+        modules: literalMods,
+        permissions: userPerms,
+        allowedModules: literalMods
       };
     }
 
-    // Fallbacks inteligentes según nombres comunes
-    const rLower = userRole.toLowerCase();
-    if (rLower.includes('cajer')) {
-      const cRole = rolesStore.find(r => r.name === 'Cajero POS' || r.name === 'Cajero');
-      return {
-        modules: cRole?.modules || ['dashboard', 'sales', 'cashregister', 'customers'],
-        permissions: cRole?.permissions || ['sales:view', 'sales:create', 'cashregister:view', 'cashregister:create', 'customers:view'],
-        allowedModules: cRole?.modules || ['dashboard', 'sales', 'cashregister', 'customers']
-      };
-    }
-
-    if (rLower.includes('vendedor')) {
-      const vRole = rolesStore.find(r => r.name === 'Vendedor');
-      return {
-        modules: vRole?.modules || ['sales', 'inventory', 'customers'],
-        permissions: vRole?.permissions || ['sales:view', 'sales:create', 'inventory:view', 'customers:view'],
-        allowedModules: vRole?.modules || ['sales', 'inventory', 'customers']
-      };
-    }
-
-    if (rLower.includes('supervisor')) {
-      const sRole = rolesStore.find(r => r.name === 'Supervisor');
-      return {
-        modules: sRole?.modules || ['sales', 'cashregister', 'inventory', 'customers', 'audit'],
-        permissions: sRole?.permissions || ['sales:view', 'cashregister:view', 'inventory:view', 'audit:view'],
-        allowedModules: sRole?.modules || ['sales', 'cashregister', 'inventory', 'customers', 'audit']
-      };
-    }
-
-    // Acceso por defecto mínimo: Dashboard
+    // 3. Si no hay módulos explícitos ni asignación, los usuarios normales no reciben módulos automáticos
     return {
-      modules: ['dashboard'],
-      permissions: ['dashboard:view'],
-      allowedModules: ['dashboard']
+      modules: [],
+      permissions: [],
+      allowedModules: []
     };
   }
 };

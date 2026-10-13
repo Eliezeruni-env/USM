@@ -27,6 +27,7 @@ export const config = {
   nodeEnv,
   jwtSecret,
   refreshSecret,
+  saasEntitlementsApiKey: process.env.SAAS_ENTITLEMENTS_API_KEY || '',
   userManagementEmail: process.env.USER_MANAGEMENT_EMAIL || 'admin@cuadre.com',
   userManagementPassword: process.env.USER_MANAGEMENT_PASSWORD || 'admin123',
   dotnetApiUrl: process.env.DOTNET_API_URL || 'http://localhost:52510',

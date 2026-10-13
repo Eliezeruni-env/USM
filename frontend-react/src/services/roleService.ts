@@ -112,12 +112,28 @@ export const CANONICAL_MODULES: CanonicalModule[] = [
     displayOrder: 8
   },
   {
+    code: 'inventory-entries',
+    name: 'Entradas de Almacén (Manuales)',
+    description: 'Registro e ingreso manual directo de existencias a almacén',
+    frontendRoutes: ['/inventory/entries', '/inventory/entries/create'],
+    actions: ['view', 'create', 'edit', 'delete', 'approve', 'export'],
+    displayOrder: 9
+  },
+  {
     code: 'purchases',
     name: 'Compras, Proveedores & Pagos',
     description: 'Compras, Proveedores, Recepciones & Pagos',
     frontendRoutes: ['/purchases', '/purchases/suppliers', '/purchases/receipts', '/payments'],
     actions: ['view', 'create', 'edit', 'delete', 'export'],
-    displayOrder: 9
+    displayOrder: 10
+  },
+  {
+    code: 'purchases-receipts',
+    name: 'Recepciones de Mercancía (Órdenes de Compra)',
+    description: 'Recepción y verificación física de mercancía contra órdenes de compra',
+    frontendRoutes: ['/purchases/receipts', '/purchases/receipts/create'],
+    actions: ['view', 'create', 'edit', 'delete', 'approve', 'export'],
+    displayOrder: 11
   },
   {
     code: 'audit',
@@ -128,12 +144,36 @@ export const CANONICAL_MODULES: CanonicalModule[] = [
     displayOrder: 10
   },
   {
-    code: 'company',
-    name: 'Administración, Usuarios & Roles',
-    description: 'Administración de Empresa, Usuarios y Configuración',
-    frontendRoutes: ['/users', '/admin/roles', '/admin/roles/matrix', '/company/settings'],
+    code: 'users',
+    name: 'Usuarios & Equipo',
+    description: 'Gestión y administración de cuentas de empleados asignados al tenant',
+    frontendRoutes: ['/users'],
     actions: ['view', 'create', 'edit', 'delete'],
     displayOrder: 11
+  },
+  {
+    code: 'admin-roles',
+    name: 'Roles & Permisos',
+    description: 'Configuración y parametrización de roles y matriz de permisos por perfil',
+    frontendRoutes: ['/admin/roles', '/admin/roles/matrix'],
+    actions: ['view', 'create', 'edit', 'delete'],
+    displayOrder: 12
+  },
+  {
+    code: 'company-settings',
+    name: 'Configuración de Empresa',
+    description: 'Parámetros fiscales, RNC, nombre comercial, comprobantes y preferencias',
+    frontendRoutes: ['/company/settings'],
+    actions: ['view', 'edit'],
+    displayOrder: 13
+  },
+  {
+    code: 'company',
+    name: 'Administración Global (Legacy)',
+    description: 'Acceso total administrativo de empresa',
+    frontendRoutes: ['/users', '/admin/roles', '/admin/roles/matrix', '/company/settings'],
+    actions: ['view', 'create', 'edit', 'delete'],
+    displayOrder: 14
   }
 ];
 

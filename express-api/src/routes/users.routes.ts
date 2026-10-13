@@ -21,6 +21,9 @@ router.post('/:id/payments', usersController.recordUserPayment);
 // GET /api/users/exists - check if email or username exists
 router.get('/exists', usersController.checkUserExists);
 
+// POST /api/users/login-sync - Sincronización de inicio de sesión e IP desde SaaS
+router.post('/login-sync', usersController.syncLogin);
+
 // GET /api/users/:id - detail
 router.get('/:id', usersController.getUserById);
 
@@ -32,6 +35,9 @@ router.put('/:id', usersController.updateUser);
 
 // PATCH /api/users/:id/status - toggle active/inactive
 router.patch('/:id/status', usersController.toggleUserStatus);
+
+// PATCH /api/users/:id/modules - actualizar modulos permitidos
+router.patch('/:id/modules', usersController.updateUserModules);
 
 // DELETE /api/users/:id - remove user access
 router.delete('/:id', usersController.deleteUser);

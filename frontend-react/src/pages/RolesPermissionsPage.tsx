@@ -1,5 +1,5 @@
 // ============================================================================
-// RolesPermissionsPage.tsx - Gestión RBAC Multi-Tenant y Módulos Canónicos
+// RolesPermissionsPage.tsx - Gestión RBAC Multi-Tenant y Módulos Dinámicos
 // CuadreEnv USM - Unified SaaS & User Management Platform
 // ============================================================================
 
@@ -30,30 +30,32 @@ import {
   IconCart,
   IconSettings,
   IconTrendingUp,
-  IconCopy
+  IconCopy,
+  IconEye,
+  IconCode
 } from '../components/icons/FeatherIcons';
 
 const MODULE_ICONS: Record<string, React.ReactNode> = {
-  dashboard: <IconTrendingUp size={18} />,
-  reports: <IconBarChart size={18} />,
-  sales: <IconCart size={18} />,
-  billing: <IconInvoice size={18} />,
-  cashregister: <IconCreditCard size={18} />,
-  receivables: <IconCreditCard size={18} />,
-  customers: <IconUsers size={18} />,
-  inventory: <IconLayers size={18} />,
-  purchases: <IconCart size={18} />,
-  audit: <IconShield size={18} />,
-  company: <IconSettings size={18} />
+  dashboard: <IconTrendingUp size={16} />,
+  reports: <IconBarChart size={16} />,
+  sales: <IconCart size={16} />,
+  billing: <IconInvoice size={16} />,
+  cashregister: <IconCreditCard size={16} />,
+  receivables: <IconCreditCard size={16} />,
+  customers: <IconUsers size={16} />,
+  inventory: <IconLayers size={16} />,
+  purchases: <IconCart size={16} />,
+  audit: <IconShield size={16} />,
+  company: <IconSettings size={16} />
 };
 
-const ACTION_LABELS: Record<string, { label: string; color: string }> = {
-  view: { label: 'Visualizar (view)', color: '#0EA5E9' },
-  create: { label: 'Crear (create)', color: '#10B981' },
-  edit: { label: 'Editar (edit)', color: '#F59E0B' },
-  delete: { label: 'Eliminar (delete)', color: '#EF4444' },
-  approve: { label: 'Aprobar (approve)', color: '#8B5CF6' },
-  export: { label: 'Exportar (export)', color: '#64748B' }
+const ACTION_SHORT_NAMES: Record<string, string> = {
+  view: 'Ver',
+  create: 'Crear',
+  edit: 'Editar',
+  delete: 'Eliminar',
+  approve: 'Aprobar',
+  export: 'Exportar'
 };
 
 const TENANTS_LIST = [
@@ -61,10 +63,6 @@ const TENANTS_LIST = [
   { id: 1, name: 'CuadreEnv, SRL (Tenant #1)' },
   { id: 2, name: 'Sucursal Este (Tenant #2)' },
   { id: 3, name: 'Almacén Central (Tenant #3)' }
-];
-
-const PRESET_COLORS = [
-  '#4B3FDE', '#0EA5E9', '#10B981', '#F59E0B', '#EC4899', '#8B5CF6', '#64748B'
 ];
 
 export default function RolesPermissionsPage() {
@@ -82,6 +80,7 @@ export default function RolesPermissionsPage() {
   const [savedSuccess, setSavedSuccess] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [moduleFilter, setModuleFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [showJwtModal, setShowJwtModal] = useState<boolean>(false);
   const [copiedPayload, setCopiedPayload] = useState<boolean>(false);
 
   // Modal para Crear / Editar Rol
@@ -100,7 +99,6 @@ export default function RolesPermissionsPage() {
     ] as string[]
   });
 
-  // Cargar roles desde la API al montar
   useEffect(() => {
     roleService.getRoles(selectedTenantId || undefined)
       .then(apiRoles => {
@@ -114,55 +112,48 @@ export default function RolesPermissionsPage() {
       .catch(() => {});
   }, [selectedTenantId]);
 
-  // Filtrar roles según tenant seleccionado
   const filteredRoles = useMemo(() => {
     if (selectedTenantId === 0) return roles;
     return roles.filter(r => r.companyId === 0 || r.companyId === selectedTenantId);
   }, [roles, selectedTenantId]);
 
-  // Rol activo actualmente seleccionado
   const selectedRole = useMemo(() => {
     return roles.find(r => String(r.id) === String(selectedRoleId)) || roles[0] || null;
   }, [roles, selectedRoleId]);
 
   const totalModulesCount = CANONICAL_MODULES.length;
+  const isSystemAdmin = selectedRole?.isSystemRole && (selectedRole.name === 'Admin' || selectedRole.name === 'SuperAdmin' || selectedRole.name === 'SuperAdmin General');
+
   const activeModulesCount = useMemo(() => {
     if (!selectedRole) return 0;
-    if (selectedRole.isSystemRole && (selectedRole.name === 'Admin' || selectedRole.name === 'SuperAdmin' || selectedRole.name === 'SuperAdmin General')) {
-      return totalModulesCount;
-    }
+    if (isSystemAdmin) return totalModulesCount;
     return (selectedRole.modules || []).length;
-  }, [selectedRole, totalModulesCount]);
+  }, [selectedRole, totalModulesCount, isSystemAdmin]);
 
   const totalPermsCount = CANONICAL_PERMISSIONS.length;
   const activePermsCount = useMemo(() => {
     if (!selectedRole) return 0;
-    if (selectedRole.isSystemRole && (selectedRole.name === 'Admin' || selectedRole.name === 'SuperAdmin' || selectedRole.name === 'SuperAdmin General')) {
-      return totalPermsCount;
-    }
+    if (isSystemAdmin) return totalPermsCount;
     return (selectedRole.permissions || []).length;
-  }, [selectedRole, totalPermsCount]);
+  }, [selectedRole, totalPermsCount, isSystemAdmin]);
 
   const activePermsPercentage = Math.round((activePermsCount / (totalPermsCount || 1)) * 100);
 
-  // JWT Claim Live Simulator
   const simulatedJwtPayload = useMemo(() => {
     if (!selectedRole) return {};
-    const isAdmin = selectedRole.name === 'Admin' || selectedRole.name === 'SuperAdmin' || selectedRole.name === 'SuperAdmin General';
     return {
       sub: "45",
       email: "colaborador@cuadreenv.com",
       name: "Usuario Asignado",
       companyId: selectedRole.companyId || 1,
       role: selectedRole.name,
-      modules: isAdmin ? ["*"] : selectedRole.modules || [],
-      allowed_modules: isAdmin ? ["*"] : selectedRole.modules || [],
-      allowedModules: isAdmin ? ["*"] : selectedRole.modules || [],
-      permissions: isAdmin ? ["*"] : selectedRole.permissions || [],
-      Permissions: isAdmin ? ["*"] : selectedRole.permissions || [],
-      exp: Math.floor(Date.now() / 1000) + 8 * 3600
+      modules: isSystemAdmin ? ["*"] : selectedRole.modules || [],
+      allowed_modules: isSystemAdmin ? ["*"] : selectedRole.modules || [],
+      allowedModules: isSystemAdmin ? ["*"] : selectedRole.modules || [],
+      permissions: isSystemAdmin ? ["*"] : selectedRole.permissions || [],
+      exp: Math.floor(Date.now() / 1000) + 86400
     };
-  }, [selectedRole]);
+  }, [selectedRole, isSystemAdmin]);
 
   const handleCopyJwt = () => {
     navigator.clipboard.writeText(JSON.stringify(simulatedJwtPayload, null, 2));
@@ -170,7 +161,14 @@ export default function RolesPermissionsPage() {
     setTimeout(() => setCopiedPayload(false), 2000);
   };
 
-  // Toggle de un módulo completo (agrega o remueve el módulo y sus permisos)
+  const persistRoleUpdate = (id: string | number, payload: Partial<UsmRole>) => {
+    setRoles(prev => prev.map(r => String(r.id) === String(id) ? { ...r, ...payload } : r));
+    setSavedSuccess(true);
+    setTimeout(() => setSavedSuccess(false), 2000);
+    mockAnalyticsService.updateRole(id, payload as any);
+    roleService.updateRole(id, payload).catch(() => {});
+  };
+
   const handleToggleModule = (moduleCode: string) => {
     if (!selectedRole || selectedRole.isSystemRole) return;
 
@@ -180,16 +178,13 @@ export default function RolesPermissionsPage() {
     if (!modConfig) return;
 
     const moduleTokenPrefix = `${moduleCode}:`;
-
     let updatedModules: string[];
     let updatedPermissions: string[];
 
     if (moduleExists) {
-      // Remover módulo y todos sus permisos
       updatedModules = currentModules.filter(m => m !== moduleCode);
       updatedPermissions = (selectedRole.permissions || []).filter(p => !p.startsWith(moduleTokenPrefix));
     } else {
-      // Agregar módulo y al menos el permiso view por defecto
       updatedModules = [...currentModules, moduleCode];
       const defaultToken = `${moduleCode}:view`;
       const perms = new Set([...(selectedRole.permissions || []), defaultToken]);
@@ -202,7 +197,6 @@ export default function RolesPermissionsPage() {
     });
   };
 
-  // Toggle de una acción individual (permiso específico dentro de un módulo)
   const handleToggleAction = (moduleCode: string, action: string) => {
     if (!selectedRole || selectedRole.isSystemRole) return;
 
@@ -216,14 +210,12 @@ export default function RolesPermissionsPage() {
 
     if (hasToken) {
       updatedPerms = currentPerms.filter(p => p !== token);
-      // Si ya no quedan permisos para este módulo, remover también de modules
       const stillHasModulePerms = updatedPerms.some(p => p.startsWith(`${moduleCode}:`));
       if (!stillHasModulePerms) {
         updatedModules = updatedModules.filter(m => m !== moduleCode);
       }
     } else {
       updatedPerms = [...currentPerms, token];
-      // Si se activa una acción y el módulo no estaba en modules, agregarlo
       if (!updatedModules.includes(moduleCode)) {
         updatedModules.push(moduleCode);
       }
@@ -235,7 +227,6 @@ export default function RolesPermissionsPage() {
     });
   };
 
-  // Toggle de todas las acciones de un módulo
   const handleToggleAllActionsInModule = (moduleCode: string) => {
     if (!selectedRole || selectedRole.isSystemRole) return;
 
@@ -250,11 +241,9 @@ export default function RolesPermissionsPage() {
     let updatedModules = [...(selectedRole.modules || [])];
 
     if (allActive) {
-      // Desactivar todas
       updatedPerms = currentPerms.filter(p => !p.startsWith(`${moduleCode}:`));
       updatedModules = updatedModules.filter(m => m !== moduleCode);
     } else {
-      // Activar todas
       const set = new Set([...currentPerms, ...moduleActionTokens]);
       updatedPerms = Array.from(set);
       if (!updatedModules.includes(moduleCode)) {
@@ -268,20 +257,6 @@ export default function RolesPermissionsPage() {
     });
   };
 
-  const persistRoleUpdate = (id: string | number, payload: Partial<UsmRole>) => {
-    // 1. Actualizar estado local inmediatamente para UX responsivo
-    setRoles(prev => prev.map(r => String(r.id) === String(id) ? { ...r, ...payload } : r));
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 2000);
-
-    // 2. Persistir en servicio Mock
-    mockAnalyticsService.updateRole(id, payload as any);
-
-    // 3. Persistir en API Gateway
-    roleService.updateRole(id, payload).catch(() => {});
-  };
-
-  // Modal para Crear Rol
   const openCreateModal = () => {
     setEditingRole(null);
     setRoleForm({
@@ -299,7 +274,6 @@ export default function RolesPermissionsPage() {
     setIsModalOpen(true);
   };
 
-  // Modal para Editar Rol
   const openEditModal = (role: UsmRole) => {
     setEditingRole(role);
     setRoleForm({
@@ -325,9 +299,7 @@ export default function RolesPermissionsPage() {
           color: roleForm.color,
           modules: roleForm.modules,
           permissions: roleForm.permissions
-        }).catch(() => {
-          return mockAnalyticsService.updateRole(editingRole.id, roleForm as any) as any;
-        });
+        }).catch(() => mockAnalyticsService.updateRole(editingRole.id, roleForm as any) as any);
 
         if (updated) {
           setRoles(prev => prev.map(r => String(r.id) === String(editingRole.id) ? { ...r, ...updated } : r));
@@ -341,17 +313,15 @@ export default function RolesPermissionsPage() {
           companyName: TENANTS_LIST.find(t => t.id === roleForm.companyId)?.name,
           modules: roleForm.modules,
           permissions: roleForm.permissions
-        }).catch(() => {
-          return mockAnalyticsService.createRole({
-            name: roleForm.name,
-            description: roleForm.description,
-            color: roleForm.color,
-            companyId: roleForm.companyId,
-            companyName: TENANTS_LIST.find(t => t.id === roleForm.companyId)?.name,
-            modules: roleForm.modules,
-            permissions: roleForm.permissions
-          } as any) as any;
-        });
+        }).catch(() => mockAnalyticsService.createRole({
+          name: roleForm.name,
+          description: roleForm.description,
+          color: roleForm.color,
+          companyId: roleForm.companyId,
+          companyName: TENANTS_LIST.find(t => t.id === roleForm.companyId)?.name,
+          modules: roleForm.modules,
+          permissions: roleForm.permissions
+        } as any) as any);
 
         if (created) {
           setRoles(prev => [...prev, created]);
@@ -388,82 +358,163 @@ export default function RolesPermissionsPage() {
   };
 
   return (
-    <div className="roles-page">
+    <div style={{ padding: '24px 32px', maxWidth: '1400px', margin: '0 auto' }}>
       {/* Header General */}
-      <div className="page-header" style={{ marginBottom: '16px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '22px' }}>
         <div>
-          <h1 className="page-title">Roles y Módulos Dinámicos</h1>
-          <p className="page-subtitle">
-            Configuración RBAC multi-tenant centralizada desde USM: controla con precisión quirúrgica qué módulos y acciones puede operar cada colaborador en CuadreEnv SaaS.
+          <h1 style={{ fontSize: '22px', fontWeight: 800, color: '#0F172A', margin: 0, letterSpacing: '-0.3px' }}>
+            Roles y Módulos Dinámicos
+          </h1>
+          <p style={{ fontSize: '13px', color: '#64748B', margin: '4px 0 0' }}>
+            Control RBAC multi-tenant para definir con precisión qué módulos y acciones opera cada rol en CuadreEnv SaaS.
           </p>
         </div>
 
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-          {/* Filtro de Tenant */}
           <select
-            className="filter-select"
             value={selectedTenantId}
             onChange={(e) => setSelectedTenantId(Number(e.target.value))}
-            style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--line)', background: 'var(--card)', color: 'var(--ink)', fontWeight: 600 }}
+            style={{
+              padding: '8px 12px',
+              borderRadius: '8px',
+              border: '1px solid #CBD5E1',
+              backgroundColor: '#FFFFFF',
+              color: '#0F172A',
+              fontSize: '13px',
+              fontWeight: 600
+            }}
           >
             {TENANTS_LIST.map(t => (
               <option key={t.id} value={t.id}>{t.name}</option>
             ))}
           </select>
 
-          <button type="button" className="btn primary" onClick={openCreateModal}>
-            <IconPlus size={16} />
+          <button
+            type="button"
+            onClick={() => setShowJwtModal(true)}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '8px 14px',
+              borderRadius: '8px',
+              border: '1px solid #CBD5E1',
+              background: '#FFFFFF',
+              color: '#334155',
+              fontSize: '13px',
+              fontWeight: 600,
+              cursor: 'pointer'
+            }}
+          >
+            <IconCode size={15} />
+            <span>Ver Claims JWT</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={openCreateModal}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '8px 16px',
+              borderRadius: '8px',
+              border: 'none',
+              background: '#4B3FDE',
+              color: '#FFFFFF',
+              fontSize: '13px',
+              fontWeight: 600,
+              cursor: 'pointer'
+            }}
+          >
+            <IconPlus size={15} />
             <span>Crear Rol Personalizado</span>
           </button>
         </div>
       </div>
 
-      <div className="roles-layout">
-        {/* Columna Izquierda: Lista de Roles */}
-        <div className="roles-sidebar-card">
-          <div className="roles-list-header">
+      {/* Layout Principal: 2 Columnas Elegantes */}
+      <div style={{ display: 'grid', gridTemplateColumns: '300px 1fr', gap: '22px', alignItems: 'start' }}>
+        {/* Columna Izquierda: Catálogo de Roles */}
+        <div style={{
+          backgroundColor: '#FFFFFF',
+          borderRadius: '14px',
+          border: '1px solid #E2E8F0',
+          boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
+          overflow: 'hidden'
+        }}>
+          <div style={{
+            padding: '14px 18px',
+            borderBottom: '1px solid #F1F5F9',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center'
+          }}>
             <div>
-              <h3>Catálogo de Roles</h3>
-              <p className="roles-list-subtitle">Roles de sistema y personalizados por empresa</p>
+              <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F172A' }}>Catálogo de Roles</div>
+              <div style={{ fontSize: '11.5px', color: '#64748B' }}>{filteredRoles.length} roles configurados</div>
             </div>
-            <span className="roles-count-pill">{filteredRoles.length} roles</span>
+            <span style={{ fontSize: '11px', background: '#F1F5F9', color: '#475569', padding: '2px 8px', borderRadius: '10px', fontWeight: 600 }}>
+              RBAC
+            </span>
           </div>
 
-          <div className="roles-list">
+          <div style={{ display: 'flex', flexDirection: 'column' }}>
             {filteredRoles.map((role) => {
               const isSelected = String(role.id) === String(selectedRole?.id);
               const isSystem = role.isSystemRole || role.name === 'SuperAdmin' || role.name === 'Admin' || role.name === 'Supervisor';
-              const modulesCount = isSystem && (role.name === 'Admin' || role.name === 'SuperAdmin')
+              const modsCount = isSystem && (role.name === 'Admin' || role.name === 'SuperAdmin')
                 ? totalModulesCount
                 : (role.modules?.length || 0);
 
               return (
                 <div
                   key={role.id}
-                  className={`role-nav-item ${isSelected ? 'active' : ''}`}
                   onClick={() => setSelectedRoleId(role.id)}
-                  role="button"
-                  tabIndex={0}
+                  style={{
+                    padding: '12px 16px',
+                    borderLeft: isSelected ? `4px solid ${role.color || '#4B3FDE'}` : '4px solid transparent',
+                    backgroundColor: isSelected ? '#F8FAFC' : 'transparent',
+                    borderBottom: '1px solid #F1F5F9',
+                    cursor: 'pointer',
+                    transition: 'all 0.15s ease'
+                  }}
                 >
-                  <div className="role-color-bar" style={{ background: role.color || '#4B3FDE' }}></div>
-                  <div className="role-item-main">
-                    <div className="role-name-row">
-                      <strong className="role-title">{role.name}</strong>
-                      {isSystem ? (
-                        <span className="system-pill" title="Rol predeterminado del sistema">Sistema</span>
-                      ) : (
-                        <span className="badge-tenant" title="Rol personalizado para esta empresa">Tenant #{role.companyId || 1}</span>
-                      )}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <div style={{
+                        width: '28px',
+                        height: '28px',
+                        borderRadius: '6px',
+                        backgroundColor: `${role.color || '#4B3FDE'}15`,
+                        color: role.color || '#4B3FDE',
+                        fontWeight: 700,
+                        fontSize: '12px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center'
+                      }}>
+                        {role.name.charAt(0)}
+                      </div>
+                      <div>
+                        <div style={{ fontSize: '13px', fontWeight: isSelected ? 700 : 600, color: '#0F172A' }}>
+                          {role.name}
+                        </div>
+                        <div style={{ fontSize: '11.5px', color: '#64748B' }}>
+                          {modsCount} de {totalModulesCount} módulos
+                        </div>
+                      </div>
                     </div>
-                    <p className="role-snippet">{role.description}</p>
-                    <div className="role-meta-row">
-                      <span className="role-modules-tag">
-                        <IconLayers size={11} /> {modulesCount} de {totalModulesCount} módulos
+
+                    {isSystem ? (
+                      <span style={{ fontSize: '10px', background: '#F1F5F9', color: '#64748B', padding: '2px 6px', borderRadius: '4px', fontWeight: 600 }}>
+                        Sistema
                       </span>
-                      <span className="role-users-tag">
-                        <IconUsers size={11} /> {role.userCount || 0} usuarios
+                    ) : (
+                      <span style={{ fontSize: '10px', background: '#EEF2FF', color: '#4B3FDE', padding: '2px 6px', borderRadius: '4px', fontWeight: 600 }}>
+                        T#{role.companyId || 1}
                       </span>
-                    </div>
+                    )}
                   </div>
                 </div>
               );
@@ -471,166 +522,169 @@ export default function RolesPermissionsPage() {
           </div>
         </div>
 
-        {/* Columna Derecha: Matriz de Módulos & Permisos del Rol */}
+        {/* Columna Derecha: Matriz de Módulos & Permisos */}
         {selectedRole && (
-          <div className="permissions-panel-card">
+          <div style={{
+            backgroundColor: '#FFFFFF',
+            borderRadius: '14px',
+            border: '1px solid #E2E8F0',
+            boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
+            padding: '22px'
+          }}>
             {/* Header del Rol Seleccionado */}
-            <div className="role-detail-header">
-              <div className="role-header-left">
-                <div
-                  className="role-avatar-badge"
-                  style={{ background: selectedRole.color || '#4B3FDE' }}
-                >
-                  {selectedRole.name.charAt(0)}
-                </div>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <h2 className="role-current-name">{selectedRole.name}</h2>
-                    {selectedRole.isSystemRole ? (
-                      <span className="system-badge-lg">
-                        <IconLock size={12} /> Rol de Sistema
-                      </span>
-                    ) : (
-                      <span className="custom-badge-lg">
-                        Rol Personalizado (Tenant #{selectedRole.companyId || 1})
-                      </span>
-                    )}
-                  </div>
-                  <p className="role-current-desc">{selectedRole.description}</p>
-                </div>
-              </div>
-
-              <div className="role-header-actions">
-                {savedSuccess && (
-                  <div className="auto-save-indicator">
-                    <IconCheckCircle size={14} color="#10B981" />
-                    <span>Sincronizado en USM</span>
-                  </div>
-                )}
-                {!selectedRole.isSystemRole ? (
-                  <>
-                    <button type="button" className="btn secondary" onClick={() => openEditModal(selectedRole)}>
-                      <IconEdit size={14} />
-                      <span>Editar Rol</span>
-                    </button>
-                    <button type="button" className="btn danger" onClick={() => handleDeleteRole(selectedRole)}>
-                      <IconTrash size={14} />
-                      <span>Eliminar</span>
-                    </button>
-                  </>
-                ) : (
-                  <div className="system-protected-badge">
-                    <IconLock size={13} />
-                    <span>Rol Protegido</span>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Banner de Cobertura y Métricas */}
-            <div className="role-progress-banner">
-              <div className="role-progress-meta">
-                <div className="progress-label-group">
-                  <span className="progress-title">Cobertura de Módulos &amp; Permisos:</span>
-                  <strong className="progress-stats">
-                    {activeModulesCount} de {totalModulesCount} módulos activos • {activePermsCount} de {totalPermsCount} permisos ({activePermsPercentage}%)
-                  </strong>
-                </div>
-                <div className="progress-badges">
-                  {selectedRole.isSystemRole && (selectedRole.name === 'Admin' || selectedRole.name === 'SuperAdmin') && (
-                    <span className="full-access-pill">Acceso Global ("*")</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '18px', paddingBottom: '16px', borderBottom: '1px solid #F1F5F9' }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#0F172A', margin: 0 }}>
+                    {selectedRole.name}
+                  </h2>
+                  {selectedRole.isSystemRole ? (
+                    <span style={{ fontSize: '11px', background: '#F1F5F9', color: '#475569', padding: '2px 8px', borderRadius: '6px', fontWeight: 600 }}>
+                      🔒 Rol de Sistema
+                    </span>
+                  ) : (
+                    <span style={{ fontSize: '11px', background: '#EEF2FF', color: '#4B3FDE', padding: '2px 8px', borderRadius: '6px', fontWeight: 600 }}>
+                      Rol Personalizado
+                    </span>
                   )}
                 </div>
+                <p style={{ fontSize: '12.5px', color: '#64748B', margin: '4px 0 0' }}>
+                  {selectedRole.description || 'Sin descripción asignada.'}
+                </p>
               </div>
-              <div className="role-progress-track">
-                <div
-                  className="role-progress-fill"
-                  style={{
-                    width: `${activePermsPercentage}%`,
-                    background: selectedRole.color || '#4B3FDE'
-                  }}
-                ></div>
-              </div>
-            </div>
 
-            {/* Simulador de Claims JWT en Vivo */}
-            <div className="jwt-preview-box" style={{ background: '#0F172A', color: '#E2E8F0', padding: '16px 20px', borderRadius: '12px', margin: '20px 0', border: '1px solid #1E293B' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <IconShield size={16} color="#38BDF8" />
-                  <strong style={{ fontSize: '13px', color: '#38BDF8' }}>Claims del JWT Emitido por USM para este Rol (/v1/auth/login)</strong>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleCopyJwt}
-                  style={{ background: 'rgba(255,255,255,0.08)', border: 'none', color: '#CBD5E1', padding: '4px 10px', borderRadius: '6px', fontSize: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
-                >
-                  <IconCopy size={13} />
-                  <span>{copiedPayload ? '¡Copiado!' : 'Copiar Payload JSON'}</span>
-                </button>
-              </div>
-              <p style={{ fontSize: '12px', color: '#94A3B8', margin: '0 0 10px' }}>
-                El frontend Angular de CuadreEnv decodifica automáticamente los claims <code style={{ color: '#F472B6' }}>modules</code> y <code style={{ color: '#F472B6' }}>permissions</code> para renderizar solo los enlaces autorizados en el menú lateral y proteger las URLs mediante <code style={{ color: '#F472B6' }}>moduleAccessGuard</code>.
-              </p>
-              <pre style={{ margin: 0, fontSize: '12px', fontFamily: 'Consolas, monospace', background: '#020617', padding: '12px', borderRadius: '8px', overflowX: 'auto', border: '1px solid #1E293B' }}>
-                {JSON.stringify(simulatedJwtPayload, null, 2)}
-              </pre>
-            </div>
-
-            {/* Barra de Filtro de Módulos */}
-            <div className="permissions-filter-toolbar">
-              <div className="perm-search-box">
-                <IconSearch size={14} color="#94A3B8" />
-                <input
-                  type="text"
-                  placeholder="Buscar módulo por nombre, clave técnica o ruta..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                />
-                {searchQuery && (
-                  <button type="button" className="clear-search-btn" onClick={() => setSearchQuery('')}>
-                    <IconX size={12} />
-                  </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                {savedSuccess && (
+                  <span style={{ fontSize: '12px', color: '#10B981', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <IconCheckCircle size={14} /> Guardado
+                  </span>
+                )}
+                {!selectedRole.isSystemRole && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(selectedRole)}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: '6px',
+                        border: '1px solid #CBD5E1',
+                        background: '#FFFFFF',
+                        fontSize: '12.5px',
+                        fontWeight: 600,
+                        color: '#334155',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      Editar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteRole(selectedRole)}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: '6px',
+                        border: '1px solid #FECACA',
+                        background: '#FEF2F2',
+                        fontSize: '12.5px',
+                        fontWeight: 600,
+                        color: '#DC2626',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      Eliminar
+                    </button>
+                  </>
                 )}
               </div>
+            </div>
 
-              <div className="perm-filter-chips">
+            {/* Barra de Progreso / Cobertura Limpia */}
+            <div style={{
+              background: '#F8FAFC',
+              borderRadius: '10px',
+              padding: '12px 16px',
+              marginBottom: '20px',
+              border: '1px solid #E2E8F0'
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', marginBottom: '8px' }}>
+                <span style={{ color: '#64748B' }}>
+                  Cobertura: <strong style={{ color: '#0F172A' }}>{activeModulesCount} de {totalModulesCount} módulos</strong> • {activePermsCount} permisos activos
+                </span>
+                <strong style={{ color: '#4B3FDE' }}>{activePermsPercentage}%</strong>
+              </div>
+              <div style={{ height: '6px', backgroundColor: '#E2E8F0', borderRadius: '3px', overflow: 'hidden' }}>
+                <div style={{ width: `${activePermsPercentage}%`, height: '100%', backgroundColor: selectedRole.color || '#4B3FDE', transition: 'width 0.3s ease' }} />
+              </div>
+            </div>
+
+            {/* Filtro y Búsqueda de Módulos */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', gap: '12px' }}>
+              <div style={{ position: 'relative', flex: 1, maxWidth: '320px' }}>
+                <input
+                  type="text"
+                  placeholder="Buscar módulo o permiso..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '7px 12px 7px 30px',
+                    borderRadius: '8px',
+                    border: '1px solid #CBD5E1',
+                    fontSize: '12.5px',
+                    outline: 'none',
+                    boxSizing: 'border-box'
+                  }}
+                />
+                <div style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: '#94A3B8' }}>
+                  <IconSearch size={14} />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '6px' }}>
                 <button
                   type="button"
-                  className={`filter-chip ${moduleFilter === 'all' ? 'active' : ''}`}
                   onClick={() => setModuleFilter('all')}
+                  style={{
+                    padding: '5px 10px',
+                    borderRadius: '6px',
+                    border: '1px solid #CBD5E1',
+                    background: moduleFilter === 'all' ? '#0F172A' : '#FFFFFF',
+                    color: moduleFilter === 'all' ? '#FFFFFF' : '#475569',
+                    fontSize: '11.5px',
+                    fontWeight: 600,
+                    cursor: 'pointer'
+                  }}
                 >
                   Todos ({totalModulesCount})
                 </button>
                 <button
                   type="button"
-                  className={`filter-chip ${moduleFilter === 'active' ? 'active' : ''}`}
                   onClick={() => setModuleFilter('active')}
+                  style={{
+                    padding: '5px 10px',
+                    borderRadius: '6px',
+                    border: '1px solid #CBD5E1',
+                    background: moduleFilter === 'active' ? '#0F172A' : '#FFFFFF',
+                    color: moduleFilter === 'active' ? '#FFFFFF' : '#475569',
+                    fontSize: '11.5px',
+                    fontWeight: 600,
+                    cursor: 'pointer'
+                  }}
                 >
-                  Habilitados ({activeModulesCount})
-                </button>
-                <button
-                  type="button"
-                  className={`filter-chip ${moduleFilter === 'inactive' ? 'active' : ''}`}
-                  onClick={() => setModuleFilter('inactive')}
-                >
-                  Inhabilitados ({totalModulesCount - activeModulesCount})
+                  Activos ({activeModulesCount})
                 </button>
               </div>
             </div>
 
-            {/* Listado de Módulos Canónicos con Checkboxes Granulares */}
-            <div className="canonical-modules-container" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            {/* Grid / Tabla Limpia de Módulos y Permisos */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               {CANONICAL_MODULES.map((mod: CanonicalModule) => {
-                const isSystemAdmin = selectedRole.isSystemRole && (selectedRole.name === 'Admin' || selectedRole.name === 'SuperAdmin' || selectedRole.name === 'SuperAdmin General');
                 const isModuleEnabled = isSystemAdmin || (selectedRole.modules || []).includes(mod.code);
 
-                // Filtrar según búsqueda y filtro
                 const matchesSearch = !searchQuery ||
                   mod.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
                   mod.code.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                  mod.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                  mod.frontendRoutes.some(r => r.toLowerCase().includes(searchQuery.toLowerCase()));
+                  mod.description.toLowerCase().includes(searchQuery.toLowerCase());
 
                 if (!matchesSearch) return null;
                 if (moduleFilter === 'active' && !isModuleEnabled) return null;
@@ -643,91 +697,82 @@ export default function RolesPermissionsPage() {
                 return (
                   <div
                     key={mod.code}
-                    className={`module-card-item ${isModuleEnabled ? 'enabled' : 'disabled'}`}
                     style={{
-                      border: isModuleEnabled ? '1px solid #CBD5E1' : '1px dashed #E2E8F0',
-                      borderRadius: '12px',
-                      background: isModuleEnabled ? '#FFFFFF' : '#F8FAFC',
-                      padding: '18px 20px',
-                      boxShadow: isModuleEnabled ? '0 1px 3px rgba(0,0,0,0.04)' : 'none',
-                      transition: 'all 0.2s ease'
+                      border: isModuleEnabled ? '1px solid #E2E8F0' : '1px dashed #E2E8F0',
+                      borderRadius: '10px',
+                      backgroundColor: isModuleEnabled ? '#FFFFFF' : '#F8FAFC',
+                      padding: '12px 16px',
+                      opacity: isModuleEnabled ? 1 : 0.75,
+                      transition: 'all 0.15s ease'
                     }}
                   >
-                    {/* Fila Principal del Módulo: Toggle Master */}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '12px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                        <div
-                          style={{
-                            width: '40px',
-                            height: '40px',
-                            borderRadius: '10px',
-                            background: isModuleEnabled ? '#EEF2FF' : '#E2E8F0',
-                            color: isModuleEnabled ? '#4B3FDE' : '#94A3B8',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center'
-                          }}
-                        >
-                          {MODULE_ICONS[mod.code] || <IconLayers size={18} />}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <div style={{
+                          width: '32px',
+                          height: '32px',
+                          borderRadius: '8px',
+                          backgroundColor: isModuleEnabled ? '#EEF2FF' : '#F1F5F9',
+                          color: isModuleEnabled ? '#4B3FDE' : '#94A3B8',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0
+                        }}>
+                          {MODULE_ICONS[mod.code] || <IconLayers size={16} />}
                         </div>
                         <div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: 'var(--ink)' }}>{mod.name}</h3>
-                            <code style={{ fontSize: '11px', background: '#F1F5F9', color: '#475569', padding: '2px 6px', borderRadius: '4px', fontWeight: 700 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <strong style={{ fontSize: '13.5px', color: '#0F172A' }}>{mod.name}</strong>
+                            <code style={{ fontSize: '10.5px', background: '#F1F5F9', color: '#475569', padding: '1px 5px', borderRadius: '4px' }}>
                               {mod.code}
                             </code>
                           </div>
-                          <p style={{ margin: '3px 0 0', fontSize: '12.5px', color: 'var(--ink-soft)' }}>{mod.description}</p>
-                          <div style={{ marginTop: '4px', fontSize: '11px', color: '#64748B' }}>
-                            <strong>Rutas Frontend:</strong> {mod.frontendRoutes.join(', ')}
+                          <div style={{ fontSize: '12px', color: '#64748B', marginTop: '1px' }}>
+                            {mod.description}
                           </div>
                         </div>
                       </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                        {!selectedRole.isSystemRole && (
+                      {/* Control Maestro del Módulo */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        {!selectedRole.isSystemRole && isModuleEnabled && (
                           <button
                             type="button"
                             onClick={() => handleToggleAllActionsInModule(mod.code)}
                             style={{
-                              background: 'transparent',
+                              background: 'none',
                               border: 'none',
                               color: '#4B3FDE',
-                              fontSize: '12px',
+                              fontSize: '11.5px',
                               fontWeight: 600,
                               cursor: 'pointer',
-                              padding: '4px 8px'
+                              padding: '2px 6px'
                             }}
                           >
-                            {activeActionsInMod === mod.actions.length ? 'Desmarcar todo' : 'Marcar todas'}
+                            {activeActionsInMod === mod.actions.length ? 'Desmarcar' : 'Todas'}
                           </button>
                         )}
 
-                        <label className="perm-toggle-switch" title={isModuleEnabled ? 'Módulo Habilitado' : 'Módulo Inhabilitado'}>
-                          <input
-                            type="checkbox"
-                            checked={isModuleEnabled}
-                            disabled={selectedRole.isSystemRole}
-                            onChange={() => handleToggleModule(mod.code)}
-                          />
-                          <span className="slider"></span>
-                        </label>
+                        <input
+                          type="checkbox"
+                          checked={isModuleEnabled}
+                          disabled={selectedRole.isSystemRole}
+                          onChange={() => handleToggleModule(mod.code)}
+                          style={{ width: '18px', height: '18px', cursor: selectedRole.isSystemRole ? 'not-allowed' : 'pointer', accentColor: '#4B3FDE' }}
+                          title={isModuleEnabled ? 'Módulo Habilitado' : 'Módulo Inhabilitado'}
+                        />
                       </div>
                     </div>
 
-                    {/* Acciones Granulares Operativas (view, create, edit, delete, approve, export) */}
-                    <div style={{ borderTop: '1px solid #F1F5F9', paddingTop: '12px', marginTop: '10px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                        <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                          Acciones Granulares ({activeActionsInMod} de {mod.actions.length} permitidas)
+                    {/* Acciones Granulares en Chips Compactos */}
+                    {isModuleEnabled && (
+                      <div style={{ marginTop: '10px', paddingTop: '8px', borderTop: '1px solid #F1F5F9', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: '11px', color: '#94A3B8', fontWeight: 600, textTransform: 'uppercase', marginRight: '4px' }}>
+                          Acciones:
                         </span>
-                      </div>
-
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                         {mod.actions.map((act) => {
-                          const isActionActive = isSystemAdmin || (selectedRole.permissions || []).includes(`${mod.code}:${act}`);
-                          const meta = ACTION_LABELS[act] || { label: act, color: '#4B3FDE' };
-
+                          const isActActive = isSystemAdmin || (selectedRole.permissions || []).includes(`${mod.code}:${act}`);
                           return (
                             <button
                               key={act}
@@ -735,37 +780,23 @@ export default function RolesPermissionsPage() {
                               disabled={selectedRole.isSystemRole}
                               onClick={() => handleToggleAction(mod.code, act)}
                               style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '6px',
-                                padding: '6px 12px',
-                                borderRadius: '8px',
-                                border: isActionActive ? `1.5px solid ${meta.color}` : '1px solid #E2E8F0',
-                                background: isActionActive ? '#FFFFFF' : '#F8FAFC',
-                                color: isActionActive ? 'var(--ink)' : '#94A3B8',
-                                fontSize: '12px',
-                                fontWeight: isActionActive ? 600 : 500,
+                                padding: '3px 8px',
+                                borderRadius: '6px',
+                                border: isActActive ? '1px solid #4B3FDE' : '1px solid #E2E8F0',
+                                backgroundColor: isActActive ? '#EEF2FF' : '#FFFFFF',
+                                color: isActActive ? '#4B3FDE' : '#64748B',
+                                fontSize: '11.5px',
+                                fontWeight: isActActive ? 600 : 500,
                                 cursor: selectedRole.isSystemRole ? 'not-allowed' : 'pointer',
-                                transition: 'all 0.15s ease'
+                                transition: 'all 0.12s ease'
                               }}
                             >
-                              <span
-                                style={{
-                                  width: '8px',
-                                  height: '8px',
-                                  borderRadius: '999px',
-                                  background: isActionActive ? meta.color : '#CBD5E1'
-                                }}
-                              ></span>
-                              <span>{meta.label}</span>
-                              {isActionActive && (
-                                <IconCheck size={12} color={meta.color} />
-                              )}
+                              {ACTION_SHORT_NAMES[act] || act}
                             </button>
                           );
                         })}
                       </div>
-                    </div>
+                    )}
                   </div>
                 );
               })}
@@ -774,157 +805,187 @@ export default function RolesPermissionsPage() {
         )}
       </div>
 
-      {/* Modal para Crear / Editar Rol */}
-      {isModalOpen && (
-        <div className="dialog-overlay">
-          <div className="dialog" style={{ width: '640px', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}>
-            <div className="dialog-head">
-              <h3>{editingRole ? 'Editar Rol Personalizado' : 'Crear Nuevo Rol Personalizado'}</h3>
-              <button type="button" className="panel-close" onClick={() => setIsModalOpen(false)}>
-                <IconX size={14} />
+      {/* Modal Técnico: Claims JWT (Ya no ocupa la pantalla principal) */}
+      {showJwtModal && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.5)',
+            backdropFilter: 'blur(3px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 99999,
+            padding: '16px'
+          }}
+          onClick={(e) => e.target === e.currentTarget && setShowJwtModal(false)}
+        >
+          <div style={{
+            width: '100%',
+            maxWidth: '560px',
+            backgroundColor: '#0F172A',
+            color: '#E2E8F0',
+            borderRadius: '16px',
+            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+            border: '1px solid #1E293B',
+            overflow: 'hidden'
+          }}>
+            <div style={{ padding: '16px 20px', borderBottom: '1px solid #1E293B', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <IconShield size={16} color="#38BDF8" />
+                <span style={{ fontSize: '14px', fontWeight: 700, color: '#38BDF8' }}>
+                  Claims JWT para "{selectedRole?.name}" (/v1/auth/login)
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowJwtModal(false)}
+                style={{ background: 'none', border: 'none', color: '#94A3B8', cursor: 'pointer', padding: '4px' }}
+              >
+                <IconX size={16} />
               </button>
             </div>
 
-            <form onSubmit={handleSaveRole} style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-              <div className="dialog-body" style={{ overflowY: 'auto', padding: '20px' }}>
-                <div className="form-section">
-                  <div className="f-field" style={{ marginBottom: '14px' }}>
-                    <label>Nombre del Rol *</label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="ej. Cajero Turno Noche, Despachador Almacén, Auditor Externo"
-                      value={roleForm.name}
-                      onChange={(e) => setRoleForm({ ...roleForm, name: e.target.value })}
-                    />
-                    <div style={{ display: 'flex', gap: '6px', marginTop: '6px' }}>
-                      <span style={{ fontSize: '11px', color: '#64748B' }}>Sugerencias:</span>
-                      {['Cajero Turno Noche', 'Despachador Almacén', 'Auditor Externo', 'Facturador POS'].map(sug => (
-                        <button
-                          key={sug}
-                          type="button"
-                          onClick={() => setRoleForm({ ...roleForm, name: sug })}
-                          style={{ background: '#F1F5F9', border: 'none', borderRadius: '4px', fontSize: '11px', padding: '1px 6px', cursor: 'pointer', color: '#4B3FDE' }}
-                        >
-                          {sug}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+            <div style={{ padding: '20px' }}>
+              <p style={{ fontSize: '12px', color: '#94A3B8', margin: '0 0 12px' }}>
+                Decodificado automáticamente por el cliente SaaS para renderizar las rutas del menú lateral con <code>moduleAccessGuard</code>.
+              </p>
+              <pre style={{
+                margin: 0,
+                fontSize: '12px',
+                fontFamily: 'Consolas, monospace',
+                background: '#020617',
+                padding: '12px',
+                borderRadius: '8px',
+                overflowX: 'auto',
+                border: '1px solid #1E293B',
+                color: '#38BDF8'
+              }}>
+                {JSON.stringify(simulatedJwtPayload, null, 2)}
+              </pre>
 
-                  <div className="f-field" style={{ marginBottom: '14px' }}>
-                    <label>Empresa / Tenant Asignado *</label>
-                    <select
-                      value={roleForm.companyId}
-                      onChange={(e) => setRoleForm({ ...roleForm, companyId: Number(e.target.value) })}
-                      style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--line)' }}
-                    >
-                      {TENANTS_LIST.filter(t => t.id > 0).map(t => (
-                        <option key={t.id} value={t.id}>{t.name}</option>
-                      ))}
-                    </select>
-                  </div>
+              <div style={{ marginTop: '16px', display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={handleCopyJwt}
+                  style={{
+                    padding: '8px 16px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: '#38BDF8',
+                    color: '#0F172A',
+                    fontSize: '12.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <IconCopy size={14} />
+                  <span>{copiedPayload ? '¡Copiado!' : 'Copiar Payload JSON'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
-                  <div className="f-field" style={{ marginBottom: '14px' }}>
-                    <label>Descripción Operativa *</label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="Alcance y responsabilidades en el sistema..."
-                      value={roleForm.description}
-                      onChange={(e) => setRoleForm({ ...roleForm, description: e.target.value })}
-                    />
-                  </div>
+      {/* Modal Crear / Editar Rol */}
+      {isModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.45)',
+            backdropFilter: 'blur(3px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 99999,
+            padding: '16px'
+          }}
+          onClick={(e) => e.target === e.currentTarget && setIsModalOpen(false)}
+        >
+          <div style={{
+            width: '100%',
+            maxWidth: '480px',
+            backgroundColor: '#FFFFFF',
+            borderRadius: '16px',
+            border: '1px solid #E2E8F0',
+            boxShadow: '0 20px 40px -15px rgba(0, 0, 0, 0.15)',
+            overflow: 'hidden'
+          }}>
+            <div style={{ padding: '18px 22px', borderBottom: '1px solid #F1F5F9', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#0F172A', margin: 0 }}>
+                {editingRole ? 'Editar Rol Personalizado' : 'Crear Rol Personalizado'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                style={{ background: 'none', border: 'none', color: '#94A3B8', cursor: 'pointer', padding: '4px' }}
+              >
+                <IconX size={16} />
+              </button>
+            </div>
 
-                  <div className="f-field" style={{ marginBottom: '18px' }}>
-                    <label>Color Identificador</label>
-                    <div className="preset-colors-row">
-                      {PRESET_COLORS.map((c) => (
-                        <button
-                          key={c}
-                          type="button"
-                          className={`preset-color-dot ${roleForm.color === c ? 'selected' : ''}`}
-                          style={{ background: c }}
-                          onClick={() => setRoleForm({ ...roleForm, color: c })}
-                          aria-label={`Seleccionar color ${c}`}
-                        >
-                          {roleForm.color === c && <IconCheck size={12} color="#fff" />}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Selección de Módulos Permitidos */}
-                  <div className="f-field">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                      <label style={{ margin: 0 }}>Módulos Habilitados para este Rol ({roleForm.modules.length} de {CANONICAL_MODULES.length})</label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const allCodes = CANONICAL_MODULES.map(m => m.code);
-                          if (roleForm.modules.length === allCodes.length) {
-                            setRoleForm({ ...roleForm, modules: [], permissions: [] });
-                          } else {
-                            const allPerms = CANONICAL_PERMISSIONS.map(p => p.token);
-                            setRoleForm({ ...roleForm, modules: allCodes, permissions: allPerms });
-                          }
-                        }}
-                        style={{ background: 'transparent', border: 'none', color: '#4B3FDE', fontSize: '11.5px', fontWeight: 600, cursor: 'pointer' }}
-                      >
-                        {roleForm.modules.length === CANONICAL_MODULES.length ? 'Desmarcar todos' : 'Marcar todos'}
-                      </button>
-                    </div>
-
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px' }}>
-                      {CANONICAL_MODULES.map(mod => {
-                        const isChecked = roleForm.modules.includes(mod.code);
-                        return (
-                          <label
-                            key={mod.code}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '8px',
-                              padding: '8px 10px',
-                              borderRadius: '8px',
-                              border: isChecked ? '1px solid #4B3FDE' : '1px solid #E2E8F0',
-                              background: isChecked ? '#EEF2FF' : '#FFFFFF',
-                              cursor: 'pointer',
-                              fontSize: '12px',
-                              fontWeight: isChecked ? 600 : 500
-                            }}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={isChecked}
-                              onChange={() => {
-                                let newMods = isChecked
-                                  ? roleForm.modules.filter(m => m !== mod.code)
-                                  : [...roleForm.modules, mod.code];
-
-                                let newPerms = isChecked
-                                  ? roleForm.permissions.filter(p => !p.startsWith(`${mod.code}:`))
-                                  : [...roleForm.permissions, `${mod.code}:view`];
-
-                                setRoleForm({ ...roleForm, modules: newMods, permissions: newPerms });
-                              }}
-                            />
-                            <span>{mod.name}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
+            <form onSubmit={handleSaveRole} style={{ padding: '20px 22px' }}>
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
+                  Nombre del Rol *
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="ej. Supervisor Nocturno"
+                  value={roleForm.name}
+                  onChange={(e) => setRoleForm({ ...roleForm, name: e.target.value })}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '13px', outline: 'none', boxSizing: 'border-box' }}
+                />
               </div>
 
-              <div className="dialog-footer">
-                <button type="button" className="btn secondary" onClick={() => setIsModalOpen(false)}>
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
+                  Descripción de responsabilidades
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder="Descripción concisa de las tareas autorizadas..."
+                  value={roleForm.description}
+                  onChange={(e) => setRoleForm({ ...roleForm, description: e.target.value })}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '12.5px', outline: 'none', boxSizing: 'border-box', resize: 'none' }}
+                />
+              </div>
+
+              <div style={{ marginBottom: '20px' }}>
+                <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
+                  Empresa / Tenant Asignado
+                </label>
+                <select
+                  value={roleForm.companyId}
+                  onChange={(e) => setRoleForm({ ...roleForm, companyId: Number(e.target.value) })}
+                  style={{ width: '100%', padding: '8px 12px', borderRadius: '8px', border: '1px solid #CBD5E1', fontSize: '13px', backgroundColor: '#FFFFFF' }}
+                >
+                  <option value={1}>CuadreEnv, SRL (Tenant #1)</option>
+                  <option value={2}>Sucursal Este (Tenant #2)</option>
+                  <option value={3}>Almacén Central (Tenant #3)</option>
+                </select>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  style={{ padding: '8px 16px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#FFFFFF', fontSize: '13px', fontWeight: 600, color: '#475569', cursor: 'pointer' }}
+                >
                   Cancelar
                 </button>
-                <button type="submit" className="btn primary">
-                  <IconCheck size={14} />
-                  <span>{editingRole ? 'Guardar Cambios' : 'Crear Rol y Sincronizar'}</span>
+                <button
+                  type="submit"
+                  style={{ padding: '8px 18px', borderRadius: '8px', border: 'none', background: '#4B3FDE', color: '#FFFFFF', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}
+                >
+                  {editingRole ? 'Guardar Cambios' : 'Crear Rol'}
                 </button>
               </div>
             </form>

@@ -1,26 +1,25 @@
 import React, { useState, useEffect } from 'react';
 import {
-  IconAlertCircle,
-  IconCheckCircle,
   IconShield,
+  IconCheckCircle,
   IconMail,
-  IconLock,
   IconX,
-  IconCheck
+  IconCheck,
+  IconLock
 } from '../icons/FeatherIcons';
 
 interface UserStatusConfirmModalProps {
   isOpen: boolean;
   user: any | null;
-  targetStatus: boolean; // false = suspender/bloquear, true = reactivar
+  targetStatus: boolean; // false = suspender/desactivar, true = reactivar/activar
   onConfirm: (options: { reason: string; notifyEmail: boolean; notes?: string }) => Promise<void> | void;
   onClose: () => void;
   loading?: boolean;
 }
 
 const PRESET_SUSPEND_REASONS = [
-  'Mora o impago recurrente de suscripción (> 5 días de gracia)',
-  'Violación de términos de servicio o uso no autorizado',
+  'Suspensión preventiva por administración',
+  'Mora o impago recurrente de suscripción',
   'Solicitud formal de baja temporal por el cliente',
   'Mantenimiento preventivo o verificación de seguridad',
   'Cierre o traspaso de operaciones comerciales'
@@ -28,9 +27,9 @@ const PRESET_SUSPEND_REASONS = [
 
 const PRESET_REACTIVATE_REASONS = [
   'Pago regularizado y verificado exitosamente',
-  'Acuerdo comercial o refinanciamiento aprobado',
-  'Reactivación solicitada formalmente por el cliente',
-  'Resolución favorable de incidencia de seguridad'
+  'Reactivación formal por la administración',
+  'Reactivación solicitada por el cliente',
+  'Resolución de incidencia de seguridad'
 ];
 
 export default function UserStatusConfirmModal({
@@ -45,8 +44,6 @@ export default function UserStatusConfirmModal({
   const [selectedPreset, setSelectedPreset] = useState<string>('');
   const [customReason, setCustomReason] = useState<string>('');
   const [notifyEmail, setNotifyEmail] = useState<boolean>(true);
-  const [doubleConfirmed, setDoubleConfirmed] = useState<boolean>(false);
-  const [currentTime, setCurrentTime] = useState<string>(new Date().toLocaleString('es-DO'));
 
   useEffect(() => {
     if (isOpen) {
@@ -54,8 +51,6 @@ export default function UserStatusConfirmModal({
       setSelectedPreset(presets[0]);
       setCustomReason('');
       setNotifyEmail(true);
-      setDoubleConfirmed(!isDeactivating);
-      setCurrentTime(new Date().toLocaleString('es-DO'));
     }
   }, [isOpen, isDeactivating]);
 
@@ -63,8 +58,6 @@ export default function UserStatusConfirmModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isDeactivating && !doubleConfirmed) return;
-
     const finalReason = customReason.trim()
       ? `${selectedPreset}: ${customReason.trim()}`
       : selectedPreset;
@@ -75,13 +68,17 @@ export default function UserStatusConfirmModal({
     });
   };
 
+  const displayName = user.fullName || user.userName || user.name || 'Usuario';
+  const displayEmail = user.email || 'Sin correo registrado';
+  const roleName = user.role || 'Usuario';
+
   return (
     <div
       style={{
         position: 'fixed',
         inset: 0,
-        backgroundColor: 'rgba(15, 23, 42, 0.72)',
-        backdropFilter: 'blur(4px)',
+        backgroundColor: 'rgba(15, 23, 42, 0.45)',
+        backdropFilter: 'blur(3px)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -96,68 +93,52 @@ export default function UserStatusConfirmModal({
       <div
         style={{
           width: '100%',
-          maxWidth: '540px',
+          maxWidth: '460px',
           backgroundColor: '#FFFFFF',
-          borderRadius: '18px',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
-          border: isDeactivating ? '1px solid #FCA5A5' : '1px solid #86EFAC',
+          borderRadius: '16px',
+          boxShadow: '0 20px 40px -15px rgba(0, 0, 0, 0.15)',
+          border: '1px solid #E2E8F0',
           overflow: 'hidden',
           animation: 'slideUp 0.18s ease'
         }}
       >
-        {/* Barra superior de color preventivo */}
-        <div style={{ height: '5px', backgroundColor: isDeactivating ? '#DC2626' : '#10B981' }} />
-
-        {/* Header Simbólico con Señal de Advertencia */}
+        {/* Header minimalista y elegante */}
         <div style={{
           padding: '20px 24px 16px',
-          background: isDeactivating ? 'linear-gradient(180deg, #FEF2F2 0%, #FFFFFF 100%)' : 'linear-gradient(180deg, #F0FDF4 0%, #FFFFFF 100%)',
-          borderBottom: '1px solid #F1F5F9',
           display: 'flex',
-          alignItems: 'flex-start',
+          alignItems: 'center',
           justifyContent: 'space-between',
-          gap: '12px'
+          borderBottom: '1px solid #F1F5F9'
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <div style={{
-              width: '46px',
-              height: '46px',
-              borderRadius: '12px',
-              backgroundColor: isDeactivating ? '#FEE2E2' : '#DCFCE7',
+              width: '38px',
+              height: '38px',
+              borderRadius: '10px',
+              backgroundColor: isDeactivating ? '#FEF2F2' : '#F0FDF4',
               color: isDeactivating ? '#DC2626' : '#16A34A',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               flexShrink: 0
             }}>
-              {isDeactivating ? <IconShield size={24} /> : <IconCheckCircle size={24} />}
+              {isDeactivating ? <IconLock size={18} /> : <IconCheckCircle size={18} />}
             </div>
             <div>
-              <div style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '2px 8px',
-                borderRadius: '6px',
-                fontSize: '11px',
-                fontWeight: 800,
-                letterSpacing: '0.4px',
-                textTransform: 'uppercase',
-                backgroundColor: isDeactivating ? '#FEE2E2' : '#DCFCE7',
-                color: isDeactivating ? '#991B1B' : '#166534',
-                marginBottom: '4px'
-              }}>
-                {isDeactivating ? '⚠️ Señal de Alerta y Seguridad' : '✅ Habilitación de Acceso'}
-              </div>
               <h2 style={{
-                fontSize: '18px',
-                fontWeight: 800,
+                fontSize: '16px',
+                fontWeight: 700,
                 color: '#0F172A',
                 margin: 0,
-                letterSpacing: '-0.3px'
+                letterSpacing: '-0.2px'
               }}>
-                {isDeactivating ? '¿Suspender y bloquear acceso al usuario?' : '¿Reactivar acceso al usuario?'}
+                {isDeactivating ? 'Desactivar usuario' : 'Activar usuario'}
               </h2>
+              <p style={{ margin: '2px 0 0', fontSize: '12.5px', color: '#64748B' }}>
+                {isDeactivating
+                  ? 'Se revocará el acceso a CuadreEnv SaaS de inmediato.'
+                  : 'Se restaurará el acceso y permisos a CuadreEnv SaaS.'}
+              </p>
             </div>
           </div>
 
@@ -170,73 +151,85 @@ export default function UserStatusConfirmModal({
               border: 'none',
               color: '#94A3B8',
               cursor: 'pointer',
-              padding: '4px'
+              padding: '6px',
+              borderRadius: '6px',
+              display: 'flex'
             }}
           >
-            <IconX size={18} />
+            <IconX size={16} />
           </button>
         </div>
 
-        {/* Ficha del Usuario a Afectar */}
+        {/* Formulario */}
         <form onSubmit={handleSubmit} style={{ padding: '20px 24px' }}>
+          {/* Ficha compacta de usuario */}
           <div style={{
             background: '#F8FAFC',
             border: '1px solid #E2E8F0',
-            borderRadius: '12px',
-            padding: '14px 16px',
-            marginBottom: '18px'
+            borderRadius: '10px',
+            padding: '12px 14px',
+            marginBottom: '16px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between'
           }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
-                <span style={{ fontSize: '11px', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>
-                  Cliente / Usuario Afectado
-                </span>
-                <div style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>
-                  {user.fullName || user.userName}
-                </div>
-                <div style={{ fontSize: '12.5px', color: '#64748B' }}>
-                  {user.email} • {user.companyName || 'Sin Empresa'}
-                </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <div style={{
+                width: '34px',
+                height: '34px',
+                borderRadius: '50%',
+                background: '#EEF2FF',
+                color: '#4B3FDE',
+                fontWeight: 700,
+                fontSize: '13px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}>
+                {displayName.charAt(0).toUpperCase()}
               </div>
-              <div style={{ textAlign: 'right' }}>
-                <span style={{
-                  display: 'inline-block',
-                  padding: '3px 8px',
-                  borderRadius: '6px',
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  backgroundColor: isDeactivating ? '#DC2626' : '#10B981',
-                  color: '#FFFFFF'
-                }}>
-                  {isDeactivating ? 'Pasa a: BLOQUEADO' : 'Pasa a: ACTIVO'}
-                </span>
-                <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '4px' }}>
-                  Plan: {user.plan?.name || 'Estándar'}
+              <div>
+                <div style={{ fontSize: '13.5px', fontWeight: 600, color: '#0F172A' }}>
+                  {displayName}
+                </div>
+                <div style={{ fontSize: '12px', color: '#64748B' }}>
+                  {displayEmail}
                 </div>
               </div>
             </div>
+
+            <span style={{
+              fontSize: '11px',
+              fontWeight: 600,
+              padding: '3px 8px',
+              borderRadius: '6px',
+              background: '#F1F5F9',
+              color: '#475569'
+            }}>
+              {roleName}
+            </span>
           </div>
 
-          {/* Motivo de la Acción (Requerido para Auditoría) */}
-          <div style={{ marginBottom: '16px' }}>
+          {/* Motivo */}
+          <div style={{ marginBottom: '14px' }}>
             <label style={{
               display: 'block',
-              fontSize: '13px',
-              fontWeight: 700,
-              color: '#1E293B',
+              fontSize: '12.5px',
+              fontWeight: 600,
+              color: '#334155',
               marginBottom: '6px'
             }}>
-              Causa o Motivo del Movimiento <span style={{ color: '#DC2626' }}>* (Registrado en Auditoría)</span>
+              Motivo del cambio de estado
             </label>
             <select
               value={selectedPreset}
               onChange={(e) => setSelectedPreset(e.target.value)}
               style={{
                 width: '100%',
-                padding: '10px 12px',
+                padding: '9px 12px',
                 borderRadius: '8px',
                 border: '1px solid #CBD5E1',
-                fontSize: '13.5px',
+                fontSize: '13px',
                 color: '#0F172A',
                 backgroundColor: '#FFFFFF',
                 outline: 'none',
@@ -250,145 +243,92 @@ export default function UserStatusConfirmModal({
               ))}
             </select>
 
-            <textarea
-              rows={2}
-              placeholder="Detalles adicionales opcionales para el log de auditoría..."
+            <input
+              type="text"
+              placeholder="Nota adicional opcional para auditoría..."
               value={customReason}
               onChange={(e) => setCustomReason(e.target.value)}
               style={{
                 width: '100%',
-                padding: '9px 12px',
+                padding: '8px 12px',
                 borderRadius: '8px',
                 border: '1px solid #CBD5E1',
-                fontSize: '13px',
+                fontSize: '12.5px',
                 color: '#0F172A',
                 backgroundColor: '#FFFFFF',
                 outline: 'none',
-                resize: 'none',
                 boxSizing: 'border-box'
               }}
             />
           </div>
 
-          {/* Notificación por Correo */}
-          <div style={{
-            background: '#F0F9FF',
-            border: '1px solid #BAE6FD',
-            borderRadius: '10px',
-            padding: '12px 14px',
-            marginBottom: '16px',
+          {/* Notificación limpia por correo */}
+          <label style={{
             display: 'flex',
             alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '12px'
+            gap: '8px',
+            marginBottom: '20px',
+            cursor: 'pointer',
+            fontSize: '12.5px',
+            color: '#475569'
           }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <IconMail size={18} color="#0284C7" />
-              <div>
-                <div style={{ fontSize: '13px', fontWeight: 700, color: '#0369A1' }}>
-                  Notificar al usuario por correo electrónico
-                </div>
-                <div style={{ fontSize: '11.5px', color: '#0284C7' }}>
-                  Se enviará un aviso formal a <strong>{user.email || 'su correo'}</strong> con el motivo indicado.
-                </div>
-              </div>
-            </div>
             <input
               type="checkbox"
-              id="notifyEmailCheck"
               checked={notifyEmail}
               onChange={(e) => setNotifyEmail(e.target.checked)}
-              style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: '#0284C7' }}
+              style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#4B3FDE' }}
             />
-          </div>
+            <span>Enviar notificación por correo al usuario ({displayEmail})</span>
+          </label>
 
-          {/* Bloque de Metadatos de Auditoría Automáticos */}
-          <div style={{
-            background: '#F8FAFC',
-            border: '1px dashed #CBD5E1',
-            borderRadius: '8px',
-            padding: '10px 14px',
-            marginBottom: '16px',
-            fontSize: '12px',
-            color: '#475569',
-            display: 'flex',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '8px'
-          }}>
-            <span>⏱️ <strong>Hora automática:</strong> {currentTime}</span>
-            <span>🛡️ <strong>Severidad:</strong> {isDeactivating ? 'ALTA (Bloqueo)' : 'INFO (Reactivación)'}</span>
-            <span>📝 <strong>Acción:</strong> {isDeactivating ? 'SUSPEND_USER' : 'REACTIVATE_USER'}</span>
-          </div>
-
-          {/* Doble Verificación para Bloqueo */}
-          {isDeactivating && (
-            <div style={{
-              background: '#FFF1F2',
-              border: '1px solid #FECDD3',
-              borderRadius: '8px',
-              padding: '10px 14px',
-              marginBottom: '20px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px'
-            }}>
-              <input
-                type="checkbox"
-                id="doubleConfirmCheck"
-                checked={doubleConfirmed}
-                onChange={(e) => setDoubleConfirmed(e.target.checked)}
-                style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: '#DC2626' }}
-                required
-              />
-              <label htmlFor="doubleConfirmCheck" style={{ fontSize: '12.5px', fontWeight: 700, color: '#9F1239', cursor: 'pointer' }}>
-                Confirmo conscientemente que voy a bloquear el acceso al sistema para este usuario.
-              </label>
-            </div>
-          )}
-
-          {/* Footer de Acciones */}
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+          {/* Botones de acción limpios */}
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
             <button
               type="button"
-              className="btn secondary"
               onClick={onClose}
               disabled={loading}
+              style={{
+                padding: '8px 16px',
+                borderRadius: '8px',
+                border: '1px solid #CBD5E1',
+                background: '#FFFFFF',
+                fontSize: '13px',
+                fontWeight: 600,
+                color: '#475569',
+                cursor: 'pointer'
+              }}
             >
               Cancelar
             </button>
 
             <button
               type="submit"
-              disabled={loading || (isDeactivating && !doubleConfirmed)}
+              disabled={loading}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '6px',
-                padding: '10px 20px',
+                padding: '8px 18px',
                 borderRadius: '8px',
                 border: 'none',
-                fontSize: '13.5px',
-                fontWeight: 700,
+                fontSize: '13px',
+                fontWeight: 600,
                 color: '#FFFFFF',
-                backgroundColor: isDeactivating
-                  ? (doubleConfirmed ? '#DC2626' : '#9CA3AF')
-                  : '#10B981',
-                cursor: (loading || (isDeactivating && !doubleConfirmed)) ? 'not-allowed' : 'pointer',
-                transition: 'all 0.15s ease'
+                backgroundColor: isDeactivating ? '#DC2626' : '#16A34A',
+                cursor: loading ? 'not-allowed' : 'pointer'
               }}
             >
               {loading ? (
-                <span>Procesando...</span>
+                <span>Guardando...</span>
               ) : isDeactivating ? (
                 <>
-                  <IconLock size={15} />
-                  <span>Confirmar Bloqueo de Acceso</span>
+                  <IconLock size={14} />
+                  <span>Desactivar acceso</span>
                 </>
               ) : (
                 <>
-                  <IconCheck size={15} />
-                  <span>Confirmar Reactivación</span>
+                  <IconCheck size={14} />
+                  <span>Activar acceso</span>
                 </>
               )}
             </button>

@@ -4,7 +4,9 @@ import {
   IconEdit,
   IconKey,
   IconEye,
-  IconTrash
+  IconTrash,
+  IconShield,
+  IconCheckCircle
 } from './icons/FeatherIcons';
 
 // Helper para obtener colores consistentes de avatar
@@ -57,11 +59,13 @@ export default function UserTable() {
   const {
     users,
     loading,
+    userView,
     handleToggleStatus,
     handleDeleteUser,
     openEditModal,
     openResetPasswordModal,
-    openDetailDrawer
+    openDetailDrawer,
+    openModulesModal
   } = useUsers();
 
   if (loading && users.length === 0) {
@@ -136,22 +140,41 @@ export default function UserTable() {
                   </span>
                 </td>
 
-                {/* Estatus con Switch Toggle */}
+                {/* Estatus con Switch Toggle o badge de Eliminado */}
                 <td>
-                  <div
-                    className="status-toggle"
-                    onClick={() => handleToggleStatus(u)}
-                    title={`Click para ${u.active ? 'desactivar' : 'activar'}`}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => e.key === 'Enter' && handleToggleStatus(u)}
-                    aria-label={`Estado actual: ${u.active ? 'Activo' : 'Inactivo'}. Presiona para cambiar.`}
-                  >
-                    <div className={`switch ${u.active ? 'on' : 'off'}`} />
-                    <span className={`status-label ${u.active ? 'on' : 'off'}`}>
-                      {u.active ? 'Activo' : 'Inactivo'}
+                  {userView === 'deleted' ? (
+                    <span
+                      className="pill"
+                      style={{
+                        background: '#FEE2E2',
+                        color: '#991B1B',
+                        fontWeight: 700,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        padding: '3px 9px',
+                        fontSize: '0.75rem',
+                      }}
+                    >
+                      <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#DC2626' }} />
+                      Eliminado
                     </span>
-                  </div>
+                  ) : (
+                    <div
+                      className="status-toggle"
+                      onClick={() => handleToggleStatus(u)}
+                      title={`Click para ${u.active ? 'desactivar' : 'activar'}`}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => e.key === 'Enter' && handleToggleStatus(u)}
+                      aria-label={`Estado actual: ${u.active ? 'Activo' : 'Inactivo'}. Presiona para cambiar.`}
+                    >
+                      <div className={`switch ${u.active ? 'on' : 'off'}`} />
+                      <span className={`status-label ${u.active ? 'on' : 'off'}`}>
+                        {u.active ? 'Activo' : 'Inactivo'}
+                      </span>
+                    </div>
+                  )}
                 </td>
 
                 {/* Último acceso */}
@@ -162,49 +185,90 @@ export default function UserTable() {
                 {/* Acciones */}
                 <td>
                   <div className="actions-cell">
-                    {/* Editar */}
-                    <button
-                      type="button"
-                      className="act-btn edit"
-                      title="Editar usuario"
-                      onClick={() => openEditModal(u)}
-                      aria-label={`Editar usuario ${u.fullName}`}
-                    >
-                      <IconEdit size={15} />
-                    </button>
+                    {userView === 'deleted' ? (
+                      <button
+                        type="button"
+                        className="act-btn"
+                        title="Reactivar y restaurar cuenta de usuario"
+                        style={{
+                          color: '#059669',
+                          background: '#ECFDF5',
+                          border: '1px solid #10B98144',
+                          padding: '4px 10px',
+                          width: 'auto',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          borderRadius: '7px',
+                          cursor: 'pointer',
+                          fontWeight: 700,
+                          fontSize: '0.78rem',
+                        }}
+                        onClick={() => handleToggleStatus({ ...u, active: false })}
+                        aria-label={`Restaurar y activar usuario ${u.fullName}`}
+                      >
+                        <IconCheckCircle size={15} />
+                        <span>Activar / Restaurar</span>
+                      </button>
+                    ) : (
+                      <>
+                        {/* Editar */}
+                        <button
+                          type="button"
+                          className="act-btn edit"
+                          title="Editar usuario"
+                          onClick={() => openEditModal(u)}
+                          aria-label={`Editar usuario ${u.fullName}`}
+                        >
+                          <IconEdit size={15} />
+                        </button>
 
-                    {/* Restablecer Contraseña */}
-                    <button
-                      type="button"
-                      className="act-btn key"
-                      title="Restablecer contraseña"
-                      onClick={() => openResetPasswordModal(u)}
-                      aria-label={`Restablecer contraseña de ${u.fullName}`}
-                    >
-                      <IconKey size={15} />
-                    </button>
+                        {/* Gestionar Módulos y Accesos */}
+                        <button
+                          type="button"
+                          className="act-btn"
+                          title="Gestionar módulos y accesos del SaaS"
+                          style={{ color: '#4B3FDE', background: '#4B3FDE12' }}
+                          onClick={() => openModulesModal(u)}
+                          aria-label={`Gestionar módulos de ${u.fullName}`}
+                        >
+                          <IconShield size={15} />
+                        </button>
 
-                    {/* Ver Detalle / Auditoría */}
-                    <button
-                      type="button"
-                      className="act-btn"
-                      title="Ver detalle"
-                      onClick={() => openDetailDrawer(u)}
-                      aria-label={`Ver detalles de ${u.fullName}`}
-                    >
-                      <IconEye size={15} />
-                    </button>
+                        {/* Restablecer Contraseña */}
+                        <button
+                          type="button"
+                          className="act-btn key"
+                          title="Restablecer contraseña"
+                          onClick={() => openResetPasswordModal(u)}
+                          aria-label={`Restablecer contraseña de ${u.fullName}`}
+                        >
+                          <IconKey size={15} />
+                        </button>
 
-                    {/* Si está inactivo se puede mostrar el icono de peligro/eliminar */}
-                    <button
-                      type="button"
-                      className="act-btn danger"
-                      title="Eliminar usuario"
-                      onClick={() => handleDeleteUser(u)}
-                      aria-label={`Eliminar usuario ${u.fullName}`}
-                    >
-                      <IconTrash size={15} />
-                    </button>
+                        {/* Ver Detalle / Auditoría */}
+                        <button
+                          type="button"
+                          className="act-btn"
+                          title="Ver detalle"
+                          onClick={() => openDetailDrawer(u)}
+                          aria-label={`Ver detalles de ${u.fullName}`}
+                        >
+                          <IconEye size={15} />
+                        </button>
+
+                        {/* Eliminar usuario */}
+                        <button
+                          type="button"
+                          className="act-btn danger"
+                          title="Eliminar usuario"
+                          onClick={() => handleDeleteUser(u)}
+                          aria-label={`Eliminar usuario ${u.fullName}`}
+                        >
+                          <IconTrash size={15} />
+                        </button>
+                      </>
+                    )}
                   </div>
                 </td>
               </tr>

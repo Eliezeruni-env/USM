@@ -82,6 +82,14 @@ export const userService = {
     return response.data;
   },
 
+  async updateModules(id: number | string, modules: string[], permissions?: string[]) {
+    const response = await api.patch(`/users/${id}/modules`, {
+      allowedModules: modules,
+      permissions: permissions || []
+    });
+    return response.data;
+  },
+
   async toggleStatus(id: number | string, active: boolean, options?: { reason?: string; notifyEmail?: boolean; notes?: string }) {
     const response = await api.patch(`/users/${id}/status`, { active, ...options });
     return response.data;

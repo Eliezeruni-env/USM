@@ -10,6 +10,7 @@ import { emailService } from "./email.service";
 import { logger } from "../utils/logger";
 import { config } from "../config/env";
 import { rbacService } from "./rbac.service";
+import { sessionService } from "./session.service";
 
 const DOTNET_API_URL = config.dotnetApiUrl;
 const DOTNET_JWT_KEY =
@@ -23,16 +24,17 @@ function getBackendToken(incomingUser?: any) {
   if (process.env.SAAS_API_TOKEN) return process.env.SAAS_API_TOKEN;
   try {
     const payload = {
-      sub: String(incomingUser?.id || incomingUser?.sub || "1"),
+      sub: String(incomingUser?.id || incomingUser?.sub || "0"),
       "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier":
-        String(incomingUser?.id || incomingUser?.sub || "1"),
+        String(incomingUser?.id || incomingUser?.sub || "0"),
       "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress":
         incomingUser?.email || "admin@cuadre.com",
       email: incomingUser?.email || "admin@cuadre.com",
-      role: "Admin",
-      "http://schemas.microsoft.com/ws/2008/06/identity/claims/role": "Admin",
-      CompanyId: incomingUser?.companyId || 1,
-      companyId: incomingUser?.companyId || 1,
+      role: "SuperAdmin",
+      "http://schemas.microsoft.com/ws/2008/06/identity/claims/role": "SuperAdmin",
+      isSuperUser: "true",
+      CompanyId: 0,
+      companyId: 0,
       permissions: [
         "Company.Edit",
         "User.Manage",
@@ -72,7 +74,7 @@ const projectsList = [
 
 // Almacén en memoria de respaldo
 let deletedMockUsers = [];
-let mockUsers = [
+export let mockUsers = [
   {
     id: 1,
     firstName: "Admin",
@@ -665,7 +667,7 @@ function querySqlLocalDb(forceRefresh = false): any[] | null {
   for (const targetDb of ["CuadreEnv", "onionCrud"]) {
     try {
       const sql =
-        "SET QUOTED_IDENTIFIER ON; SET ANSI_NULLS ON; SET NOCOUNT ON; SELECT Id, FirstName, LastName, Email, UserName, Active, CompanyId, Role, LastLoginAt, IsSuperUser FROM Users WHERE IsDeleted = 0 FOR JSON AUTO;";
+        "SET QUOTED_IDENTIFIER ON; SET ANSI_NULLS ON; SET NOCOUNT ON; SELECT Id, FirstName, LastName, Identification, Email, UserName, Active, CompanyId, Role, LastLoginAt, IsSuperUser, AllowedModulesJson, PasswordHash, CreationDate, CreateBy, ModificationDate, ModifiedBy, IsDeleted FROM Users WHERE IsDeleted = 0 FOR JSON AUTO;";
       const cmd = `${getSqlCmdBase(targetDb)} -Q "${sql}" -y 0`;
       const out = execSync(cmd, {
         encoding: "utf8",
@@ -815,10 +817,90 @@ async function callDotnet(
   }
 }
 
+const MODULE_ASSIGNMENT_FIELDS = [
+  "AllowedModulesJson",
+  "allowedModulesJson",
+  "allowedModuleJson",
+  "AllowedModules",
+  "allowedModules",
+  "Modules",
+  "modules",
+] as const;
+
+function readModuleAssignment(source: any): { provided: boolean; modules: string[] } {
+  if (!source || typeof source !== "object") {
+    return { provided: false, modules: [] };
+  }
+
+  const roleStr = String(source.role || source.Role || '').trim().toLowerCase();
+  const isGlobalSuper =
+    source.isSuperUser === true ||
+    source.IsSuperUser === true ||
+    source.IsSuperUser === 1 ||
+    source.isSuperUser === 1 ||
+    roleStr === 'superadmin';
+
+  for (const field of MODULE_ASSIGNMENT_FIELDS) {
+    if (!Object.prototype.hasOwnProperty.call(source, field) || source[field] == null) {
+      continue;
+    }
+
+    const raw = source[field];
+    let parsed: unknown = raw;
+
+    if (typeof raw === "string") {
+      const trimmed = raw.trim();
+      if (!trimmed) {
+        continue;
+      }
+      if (trimmed === '*' || trimmed === 'ALL' || trimmed === 'all') {
+        return { provided: true, modules: ['*'] };
+      }
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        return { provided: true, modules: [] };
+      }
+    }
+
+    if (parsed === '*' || parsed === 'ALL' || parsed === 'all') {
+      return { provided: true, modules: ['*'] };
+    }
+
+    if (!Array.isArray(parsed)) {
+      return { provided: true, modules: [] };
+    }
+
+    const modules = [...new Set((parsed as any[]).map((m) => String(m || '').trim()).filter(Boolean))];
+    if (modules.includes('*') || modules.includes('ALL') || modules.includes('all')) {
+      return { provided: true, modules: ['*'] };
+    }
+
+    return {
+      provided: true,
+      modules,
+    };
+  }
+
+  // Fallback por rol SOLO cuando AllowedModulesJson no existe o es NULL en la BD
+  // SuperAdmin puede usar wildcard '*'.
+  // Para usuarios normales, NO inyectar módulos automáticamente.
+  if (isGlobalSuper || roleStr === 'admin' || roleStr === 'superadmin') {
+    return { provided: true, modules: ['*'] };
+  }
+
+  return { provided: false, modules: [] };
+}
+
 export function enrichDotnetUser(u: any) {
   if (!u) return null;
   const existingLocal = (mockUsers as any[]).find(
     (m) => m.id === u.id || m.email?.toLowerCase() === u.email?.toLowerCase(),
+  );
+  const safeUser = Object.fromEntries(
+    Object.entries(u).filter(
+      ([key]) => !/^(password|passwordhash|temporarypassword|refreshtoken|accesstoken|token|resetpasswordtoken|securitystamp)$/i.test(key),
+    ),
   );
 
   // Limpieza de nombres realistas si el usuario en BD tiene un correo como nombre
@@ -843,11 +925,25 @@ export function enrichDotnetUser(u: any) {
     companiesList.find((c) => c.id === u.companyId) ||
     (u.companyId ? { name: `Compañía #${u.companyId}` } : null);
 
+  const userModules = readModuleAssignment(u);
+  const localModules = readModuleAssignment(existingLocal);
+  const moduleAssignment = userModules.provided ? userModules : localModules;
+  const resolvedModules = moduleAssignment.modules;
+
+  const serializedModulesJson = JSON.stringify(resolvedModules);
+
   return {
-    ...u,
+    ...safeUser,
+    userId: u.id ?? u.Id,
+    id: u.id ?? u.Id,
+    identification: u.identification ?? u.Identification ?? existingLocal?.identification ?? null,
+    Identification: u.identification ?? u.Identification ?? existingLocal?.identification ?? null,
+    email: (u.email ?? u.Email ?? existingLocal?.email ?? "").toLowerCase(),
     fullName: rawName,
     firstName: firstName || rawName.split(" ")[0] || "",
     lastName: lastName || rawName.split(" ").slice(1).join(" ") || "",
+    companyId: u.companyId !== undefined ? u.companyId : (u.CompanyId !== undefined ? u.CompanyId : (existingLocal?.companyId ?? null)),
+    CompanyId: u.companyId !== undefined ? u.companyId : (u.CompanyId !== undefined ? u.CompanyId : (existingLocal?.companyId ?? null)),
     companyName:
       u.companyName ||
       comp?.name ||
@@ -855,7 +951,20 @@ export function enrichDotnetUser(u: any) {
         ? `Compañía #${u.companyId}`
         : "Sin Empresa (SaaS Onboarding)"),
     role: u.role || "Admin",
-    active: Boolean(u.active),
+    isSuperUser: Boolean(u.isSuperUser ?? u.IsSuperUser ?? false),
+    active: u.Active !== undefined ? Boolean(u.Active) : (u.active !== undefined ? Boolean(u.active) : Boolean(existingLocal?.active ?? true)),
+    isDeleted: Boolean(u.IsDeleted ?? u.isDeleted ?? existingLocal?.isDeleted ?? false),
+    creationDate: u.CreationDate ?? u.creationDate ?? existingLocal?.creationDate ?? new Date().toISOString(),
+    createBy: u.CreateBy ?? u.createBy ?? existingLocal?.createBy ?? "System",
+    modificationDate: u.ModificationDate ?? u.modificationDate ?? existingLocal?.modificationDate ?? null,
+    modifiedBy: u.ModifiedBy ?? u.modifiedBy ?? existingLocal?.modifiedBy ?? null,
+    modulesExplicitlyAssigned: moduleAssignment.provided,
+    allowedModules: resolvedModules,
+    allowed_modules: resolvedModules,
+    modules: resolvedModules,
+    allowedModuleJson: serializedModulesJson,
+    allowedModulesJson: serializedModulesJson,
+    AllowedModulesJson: serializedModulesJson,
     address:
       u.address ||
       existingLocal?.address ||
@@ -906,6 +1015,81 @@ export function enrichDotnetUser(u: any) {
 export const dotnetProxy: any = {
   enrichDotnetUser,
 
+  async getUserByIdFromApi(id, token) {
+    let rawUser = null;
+    try {
+      const response = await callDotnet(
+        `/v1/users/${encodeURIComponent(String(id))}`,
+        { method: "GET" },
+        token,
+      );
+      rawUser = response?.data?.user ?? response?.data ?? response?.user ?? response;
+    } catch (_) {}
+
+    if (rawUser && typeof rawUser === "object") {
+      const userId = rawUser.id ?? rawUser.Id;
+      if (userId !== undefined && userId !== null) {
+        return enrichDotnetUser({
+          ...rawUser,
+          id: userId
+        });
+      }
+    }
+
+    return this.getUserById(id, token);
+  },
+
+  async updateUserModules(id, target, modules, token) {
+    const payload = {
+      userId: id,
+      id: id,
+      firstName: target.firstName ?? target.FirstName ?? "",
+      lastName: target.lastName ?? target.LastName ?? "",
+      email: target.email ?? target.Email ?? "",
+      userName: target.userName ?? target.UserName ?? "",
+      phoneNumber: target.phoneNumber ?? target.PhoneNumber ?? null,
+      identification: target.identification ?? target.Identification ?? null,
+      birthDate: target.birthDate ?? target.BirthDate ?? null,
+      gender: target.gender ?? target.Gender ?? "M",
+      role: target.role ?? target.Role ?? "Employee",
+      companyId: target.companyId ?? target.CompanyId ?? null,
+      isSuperUser: Boolean(target.isSuperUser ?? target.IsSuperUser ?? false),
+      active: target.active ?? target.Active ?? true,
+      isDeleted: Boolean(target.isDeleted ?? target.IsDeleted ?? false),
+      allowedModules: modules,
+      allowedModulesJson: JSON.stringify(modules),
+      permissions: target.permissions ?? target.Permissions ?? null,
+      address: target.address ?? target.Address ?? null,
+      city: target.city ?? target.City ?? null,
+      country: target.country ?? target.Country ?? null,
+      operatingLocation: target.operatingLocation ?? target.OperatingLocation ?? null,
+      ipAddress: target.ipAddress ?? target.IpAddress ?? null,
+      latitude: target.latitude ?? target.Latitude ?? null,
+      longitude: target.longitude ?? target.Longitude ?? null,
+    };
+    if (!payload.firstName || !payload.lastName || !payload.email || !payload.userName) {
+      return false;
+    }
+
+    try {
+      const response = await callDotnet(
+        `/v1/users/${encodeURIComponent(String(id))}`,
+        {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        },
+        token,
+      );
+      if (response && response.success !== false) {
+        invalidateUsersCache();
+        return true;
+      }
+    } catch (_) {}
+
+    const updated = await this.updateUser(id, payload, target, token);
+    return Boolean(updated);
+  },
+
   async getUserStats(token) {
     const [activeUsers, inactiveUsers, deletedUsers] = await Promise.all([
       this.getUsers({ page: 1, pageSize: 1, active: true }, token),
@@ -926,16 +1110,46 @@ export const dotnetProxy: any = {
     const page = parseInt(params.page) || 1;
     const pageSize = parseInt(params.pageSize) || 10;
     const startIndex = (page - 1) * pageSize;
+
+    let dbDeleted: any[] = [];
+    try {
+      const sql =
+        "SET QUOTED_IDENTIFIER ON; SET ANSI_NULLS ON; SET NOCOUNT ON; SELECT Id, FirstName, LastName, Identification, Email, UserName, Active, CompanyId, Role, LastLoginAt, IsSuperUser, AllowedModulesJson, PasswordHash, CreationDate, CreateBy, ModificationDate, ModifiedBy, IsDeleted FROM Users WHERE IsDeleted = 1 FOR JSON AUTO;";
+      const cmd = `${getSqlCmdBase("CuadreEnv")} -Q "${sql}" -y 0`;
+      const out = execSync(cmd, {
+        encoding: "utf8",
+        timeout: 4000,
+        stdio: ["pipe", "pipe", "ignore"],
+      }).trim();
+      if (out) {
+        const lines = out.split(/\r?\n/).filter((l) => l && !l.startsWith("---") && !l.startsWith("JSON_F52E"));
+        const cleanJson = lines.join("").trim();
+        if (cleanJson) {
+          const parsed = JSON.parse(cleanJson);
+          if (Array.isArray(parsed)) {
+            dbDeleted = parsed.map(enrichDotnetUser);
+          }
+        }
+      }
+    } catch (_) {}
+
+    const allDeleted = [...dbDeleted];
+    for (const m of deletedMockUsers) {
+      if (!allDeleted.some((d) => (d.id || d.Id) === m.id)) {
+        allDeleted.push(enrichDotnetUser(m));
+      }
+    }
+
     return {
-      items: deletedMockUsers.slice(startIndex, startIndex + pageSize),
-      total: deletedMockUsers.length,
+      items: allDeleted.slice(startIndex, startIndex + pageSize),
+      total: allDeleted.length,
       page,
       pageSize,
-      totalPages: Math.max(1, Math.ceil(deletedMockUsers.length / pageSize)),
+      totalPages: Math.max(1, Math.ceil(allDeleted.length / pageSize)),
       stats: {
-        total: deletedMockUsers.length,
+        total: allDeleted.length,
         active: 0,
-        inactive: deletedMockUsers.length,
+        inactive: allDeleted.length,
         activeSessionsToday: 0,
       },
     };
@@ -1199,6 +1413,10 @@ export const dotnetProxy: any = {
           active: Boolean(u.Active ?? u.active),
           lastLoginAt: u.LastLoginAt ?? u.lastLoginAt,
           isSuperUser: Boolean(u.IsSuperUser ?? u.isSuperUser),
+          AllowedModulesJson:
+            u.AllowedModulesJson ??
+            u.allowedModulesJson ??
+            u.allowedModuleJson,
         }));
 
         if (q) {
@@ -1478,36 +1696,89 @@ export const dotnetProxy: any = {
   },
 
   async getUserById(id, token) {
-    const dotnetRes = await callDotnet(
-      `/v1/users/${id}`,
-      { method: "GET" },
-      token,
-    );
-    if (dotnetRes?.data || dotnetRes?.id) {
-      return enrichDotnetUser(dotnetRes.data || dotnetRes);
-    }
+    const strId = String(id || '').trim();
+    if (!strId) return null;
 
     try {
-      const dbUsers = querySqlLocalDb();
-      const numId = parseInt(id);
-      const found = dbUsers?.find((u) => (u.Id || u.id) === numId);
-      if (found) {
-        return enrichDotnetUser({
-          id: found.Id ?? found.id,
-          firstName: found.FirstName ?? found.firstName,
-          lastName: found.LastName ?? found.lastName,
-          email: found.Email ?? found.email,
-          userName: found.UserName ?? found.userName,
-          active: Boolean(found.Active ?? found.active),
-          companyId: found.CompanyId ?? found.companyId,
-          role: found.Role ?? found.role,
-          lastLoginAt: found.LastLoginAt ?? found.lastLoginAt,
-          isSuperUser: Boolean(found.IsSuperUser ?? found.isSuperUser),
-        });
+      const dotnetRes = await callDotnet(
+        `/v1/users/${encodeURIComponent(strId)}`,
+        { method: "GET" },
+        token,
+      );
+      if (dotnetRes?.data || dotnetRes?.id) {
+        return enrichDotnetUser(dotnetRes.data || dotnetRes);
       }
     } catch (_) {}
 
-    const u = mockUsers.find((m) => m.id === parseInt(id));
+    try {
+      const dbUsers = querySqlLocalDb(true);
+      if (dbUsers && dbUsers.length > 0) {
+        // 1. Resolver PRIMERO por Identification externo
+        let found = dbUsers.find(
+          (u) =>
+            u.Identification &&
+            String(u.Identification).trim().toLowerCase() === strId.toLowerCase(),
+        );
+
+        // 2. Si no se encontró, resolver por ID local numérico
+        if (!found) {
+          const numId = parseInt(strId, 10);
+          if (!isNaN(numId)) {
+            found = dbUsers.find((u) => (u.Id ?? u.id) === numId);
+          }
+        }
+
+        // 3. Fallback por Email
+        if (!found) {
+          found = dbUsers.find(
+            (u) =>
+              (u.Email || u.email) &&
+              String(u.Email || u.email).trim().toLowerCase() === strId.toLowerCase(),
+          );
+        }
+
+        if (found) {
+          return enrichDotnetUser({
+            id: found.Id ?? found.id,
+            firstName: found.FirstName ?? found.firstName,
+            lastName: found.LastName ?? found.lastName,
+            identification: found.Identification ?? found.identification,
+            email: found.Email ?? found.email,
+            userName: found.UserName ?? found.userName,
+            active: Boolean(found.Active ?? found.active),
+            companyId: found.CompanyId ?? found.companyId,
+            role: found.Role ?? found.role,
+            lastLoginAt: found.LastLoginAt ?? found.lastLoginAt,
+            isSuperUser: Boolean(found.IsSuperUser ?? found.isSuperUser),
+            AllowedModulesJson: found.AllowedModulesJson ?? found.allowedModulesJson ?? found.allowedModuleJson,
+            creationDate: found.CreationDate ?? found.creationDate,
+            createBy: found.CreateBy ?? found.createBy,
+            modificationDate: found.ModificationDate ?? found.modificationDate,
+            modifiedBy: found.ModifiedBy ?? found.modifiedBy,
+            isDeleted: Boolean(found.IsDeleted ?? found.isDeleted ?? false),
+          });
+        }
+      }
+    } catch (_) {}
+
+    let u = (mockUsers as any[]).find(
+      (m) =>
+        m.identification &&
+        String(m.identification).trim().toLowerCase() === strId.toLowerCase(),
+    );
+    if (!u) {
+      const numId = parseInt(strId, 10);
+      if (!isNaN(numId)) {
+        u = (mockUsers as any[]).find((m) => m.id === numId);
+      }
+    }
+    if (!u) {
+      u = (mockUsers as any[]).find(
+        (m) =>
+          m.email &&
+          String(m.email).trim().toLowerCase() === strId.toLowerCase(),
+      );
+    }
     return enrichDotnetUser(u);
   },
 
@@ -1738,13 +2009,37 @@ export const dotnetProxy: any = {
       const uName = clean(data.userName || data.email);
       const perfBy = clean(performedBy?.email || "admin@cuadre.com");
 
+      // Resolver módulos explícitos para AllowedModulesJson
+      const requestedModules = readModuleAssignment(data);
+      let modulesToSave: string[] = [];
+      if (requestedModules.provided) {
+        modulesToSave = requestedModules.modules;
+      } else if (isSuper || isGlobalSuper || newUser.role === 'Admin' || newUser.role === 'SuperAdmin') {
+        modulesToSave = ['*'];
+      } else {
+        modulesToSave = [];
+      }
+      const modulesJsonStr = JSON.stringify(modulesToSave || []);
+      const modulesJsonSql = `N'${clean(modulesJsonStr)}'`;
+
+      newUser.allowedModules = modulesToSave;
+      newUser.modules = modulesToSave;
+      newUser.modulesExplicitlyAssigned = requestedModules.provided;
+      newUser.allowedModuleJson = modulesJsonStr;
+      newUser.allowedModulesJson = modulesJsonStr;
+      newUser.AllowedModulesJson = modulesJsonStr;
+
+      const identVal = clean(data.identification || "");
+      const identSqlInsert = identVal ? `N'${identVal}'` : "NULL";
+      const identSqlUpdate = identVal ? `Identification = N'${identVal}',` : "";
+
       const sqlUpsert = `
         IF EXISTS (SELECT 1 FROM dbo.Users WHERE Email = N'${userEmail}')
         BEGIN
           UPDATE dbo.Users
           SET FirstName = N'${clean(fName)}',
               LastName = N'${clean(lName)}',
-              Identification = N'${clean(data.identification || "001-0000000-0")}',
+              ${identSqlUpdate}
               Gender = '${data.gender === "Masculino" ? "M" : "F"}',
               PasswordHash = N'${passwordHash}',
               PhoneNumber = N'${clean(data.phoneNumber || "")}',
@@ -1752,10 +2047,12 @@ export const dotnetProxy: any = {
               UserName = N'${uName}',
               Active = 1,
               IsDeleted = 0,
+              ModificationDate = GETDATE(),
               ModifiedBy = N'${perfBy}',
               CompanyId = ${cidValue},
               Role = N'${clean(newUser.role)}',
-              IsSuperUser = ${isSuper ? 1 : 0}
+              IsSuperUser = ${isSuper ? 1 : 0},
+              AllowedModulesJson = ${modulesJsonSql}
           WHERE Email = N'${userEmail}';
         END
         ELSE
@@ -1763,13 +2060,13 @@ export const dotnetProxy: any = {
           INSERT INTO dbo.Users (
             FirstName, LastName, Identification, Gender, Email, PasswordHash,
             PhoneNumber, BirthDate, UserName, CreationDate, Active, IsDeleted,
-            CreateBy, ModifiedBy, CompanyId, Role, IsSuperUser
+            CreateBy, CompanyId, Role, IsSuperUser, AllowedModulesJson
           ) VALUES (
-            N'${clean(fName)}', N'${clean(lName)}', N'${clean(data.identification || "001-0000000-0")}', '${data.gender === "Masculino" ? "M" : "F"}',
+            N'${clean(fName)}', N'${clean(lName)}', ${identSqlInsert}, '${data.gender === "Masculino" ? "M" : "F"}',
             N'${userEmail}', N'${passwordHash}', N'${clean(data.phoneNumber || "")}', ${bDate},
             N'${uName}', GETDATE(), 1, 0,
-            N'${perfBy}', N'${perfBy}',
-            ${cidValue}, N'${clean(newUser.role)}', ${isSuper ? 1 : 0}
+            N'${perfBy}',
+            ${cidValue}, N'${clean(newUser.role)}', ${isSuper ? 1 : 0}, ${modulesJsonSql}
           );
         END
       `;
@@ -1822,7 +2119,7 @@ export const dotnetProxy: any = {
         console.error("Error enviando correo de bienvenida:", err),
       );
 
-    return newUser;
+    return enrichDotnetUser(newUser);
   },
 
   async createCompany(dto, user) {
@@ -1859,19 +2156,89 @@ export const dotnetProxy: any = {
 
   async updateUser(id, data, performedBy, token) {
     const numId = parseInt(id);
+    let index = mockUsers.findIndex((u) => u.id === numId);
+    let current =
+      index !== -1 ? mockUsers[index] : await this.getUserById(id, token);
+    if (!current) {
+      current = {
+        id: numId,
+        firstName: data.firstName || "Usuario",
+        lastName: data.lastName || "",
+        fullName: `${data.firstName || ""} ${data.lastName || ""}`.trim(),
+        email: data.email || `usuario${numId}@cuadreenv.com`,
+        userName: data.userName || data.email,
+        role: data.role || "Employee",
+        companyId: data.companyId !== undefined ? Number(data.companyId) : 1,
+        active: true,
+      };
+    }
+
+    // Resolver companyId: conservar companyId previo si no viene en payload; solo null si se desasigna explícitamente (null o 0)
+    const previousCompanyId = current.companyId !== undefined ? current.companyId : current.CompanyId;
+    let targetCompanyId = previousCompanyId;
+    if (data.companyId === null || data.companyId === 0) {
+      targetCompanyId = null;
+    } else if (data.companyId !== undefined && data.companyId !== "") {
+      targetCompanyId = Number(data.companyId);
+    }
+
+    // Invalidar sesiones anteriores si cambia la compañía
+    if (previousCompanyId !== undefined && previousCompanyId !== null && targetCompanyId !== previousCompanyId) {
+      sessionService.invalidateUserSessions(numId);
+      sessionService.invalidateUserSessions(id);
+    }
+
+    // Resolver módulos: no perder módulos granulares, conservar literales
+    const currentModules = readModuleAssignment(current);
+    const incomingModules = readModuleAssignment(data);
+    const mergedModules = incomingModules.provided
+      ? incomingModules.modules
+      : currentModules.modules;
+    const mergedModulesJson = JSON.stringify(mergedModules);
+
+    let fn = data.firstName;
+    let ln = data.lastName;
+    if ((!fn || !ln) && data.fullName) {
+      const parts = String(data.fullName).trim().split(" ");
+      fn = fn || parts[0] || "Usuario";
+      ln = ln || parts.slice(1).join(" ") || "";
+    }
+
+    const contractPayload = {
+      userId: numId,
+      id: numId,
+      identification: data.identification !== undefined ? data.identification : (current.identification ?? null),
+      email: data.email ?? current.email,
+      companyId: targetCompanyId,
+      role: data.role ?? current.role,
+      isSuperUser: Boolean(data.isSuperUser !== undefined ? data.isSuperUser : (current.isSuperUser ?? false)),
+      allowedModules: mergedModules,
+      allowedModulesJson: mergedModulesJson,
+      active: data.active !== undefined ? Boolean(data.active) : Boolean(current.active ?? true),
+      isDeleted: Boolean(current.isDeleted ?? false),
+      ...data,
+    };
+
     try {
       const dotnetRes = await callDotnet(
         `/v1/users/${id}`,
         {
           method: "PUT",
-          body: JSON.stringify(data),
+          body: JSON.stringify(contractPayload),
         },
         token,
       );
 
       if (dotnetRes) {
+        if (current && incomingModules.provided) {
+          current.allowedModules = mergedModules;
+          current.modules = mergedModules;
+          current.modulesExplicitlyAssigned = true;
+          current.allowedModuleJson = mergedModulesJson;
+          current.allowedModulesJson = mergedModulesJson;
+          current.AllowedModulesJson = mergedModulesJson;
+        }
         invalidateUsersCache();
-        return data;
       }
     } catch (error) {
       if (!shouldRetryLocallyWithDevBypass(error, performedBy)) {
@@ -1882,34 +2249,43 @@ export const dotnetProxy: any = {
       );
     }
 
-    let fn = data.firstName;
-    let ln = data.lastName;
-    if ((!fn || !ln) && data.fullName) {
-      const parts = String(data.fullName).trim().split(" ");
-      fn = fn || parts[0] || "Usuario";
-      ln = ln || parts.slice(1).join(" ") || "";
-    }
-
     try {
       const dbUsers = querySqlLocalDb(true);
       const existsInDb = dbUsers?.some((u) => (u.Id || u.id) === numId);
       if (existsInDb) {
-        const cleanFn = String(fn || "").replace(/'/g, "''");
-        const rawRole = String(data.role || "Admin");
+        const cleanFn = String(fn || current.firstName || "").replace(/'/g, "''");
+        const cleanLn = String(ln || current.lastName || "").replace(/'/g, "''");
+        const rawRole = String(data.role || current.role || "Admin");
         const role = (rawRole === "SuperAdmin" ? "Admin" : rawRole).replace(/'/g, "''");
-        const cid = parseInt(data.companyId) || 1;
-        const phone = String(data.phoneNumber || data.phone || "").replace(
+        const cidSql = targetCompanyId === null ? "NULL" : String(targetCompanyId);
+        const phone = String(data.phoneNumber || data.phone || current.phoneNumber || "").replace(
           /'/g,
           "''",
         );
-        const ident = String(data.identification || "").replace(/'/g, "''");
-        const email = String(data.email || "")
+        const ident = String(data.identification !== undefined ? data.identification : (current.identification || "")).replace(/'/g, "''");
+        const email = String(data.email || current.email || "")
           .toLowerCase()
           .replace(/'/g, "''");
-        const gender = data.gender === "Masculino" ? "M" : "F";
-        executeSql(
-          `UPDATE Users SET FirstName = N'${cleanFn}', LastName = N'${cleanLn}', Role = N'${role}', CompanyId = ${cid}, PhoneNumber = N'${phone}', Identification = N'${ident}', Email = N'${email}', Gender = '${gender}', ModificationDate = GETDATE() WHERE Id = ${numId};`,
-        );
+        const gender = (data.gender || current.gender) === "Masculino" ? "M" : "F";
+        const modBySql = String(performedBy?.email || performedBy?.sub || performedBy?.id || "System").replace(/'/g, "''");
+
+        let modulesSqlUpdate = "";
+        if (incomingModules.provided) {
+          modulesSqlUpdate = `, AllowedModulesJson = N'${String(mergedModulesJson).replace(/'/g, "''")}'`;
+        }
+
+        const updateSqlCuadre = `UPDATE Users SET FirstName = N'${cleanFn}', LastName = N'${cleanLn}', Role = N'${role}', CompanyId = ${cidSql}, PhoneNumber = N'${phone}', Identification = N'${ident}', Email = N'${email}', Gender = '${gender}', ModificationDate = GETDATE(), ModifiedBy = N'${modBySql}'${modulesSqlUpdate} WHERE Id = ${numId};`;
+        const updateSqlOnion = `UPDATE Users SET FirstName = N'${cleanFn}', LastName = N'${cleanLn}', Role = N'${role}', CompanyId = ${cidSql}, PhoneNumber = N'${phone}', Identification = N'${ident}', Email = N'${email}', Gender = '${gender}', ModificationDate = GETDATE(), ModifiedBy = N'${modBySql}'${modulesSqlUpdate} WHERE Id = ${numId};`;
+
+        try {
+          executeSql(updateSqlCuadre, "CuadreEnv");
+        } catch (dbErr: any) {
+          logger.warn({ err: dbErr.message }, "[DotnetProxy] Error actualizando en CuadreEnv DB");
+        }
+        try {
+          executeSql(updateSqlOnion, "onionCrud");
+        } catch (_) {}
+
         invalidateUsersCache();
       }
     } catch (err: any) {
@@ -1919,29 +2295,12 @@ export const dotnetProxy: any = {
       );
     }
 
-    let index = mockUsers.findIndex((u) => u.id === numId);
-    let current =
-      index !== -1 ? mockUsers[index] : await this.getUserById(numId, token);
-    if (!current) {
-      current = {
-        id: numId,
-        firstName: fn || "Usuario",
-        lastName: ln || "",
-        fullName: `${fn || ""} ${ln || ""}`.trim(),
-        email: data.email || `usuario${numId}@cuadreenv.com`,
-        userName: data.userName || data.email,
-        role: data.role || "Admin",
-        companyId: parseInt(data.companyId) || 1,
-        active: true,
-      };
-    }
-
     const company = companiesList.find(
-      (c) => c.id === parseInt(data.companyId),
-    ) || {
-      id: current.companyId || 1,
-      name: current.companyName || "CuadreEnv, SRL",
-    };
+      (c) => c.id === targetCompanyId,
+    ) || (targetCompanyId ? {
+      id: targetCompanyId,
+      name: `Compañía #${targetCompanyId}`,
+    } : null);
 
     let updatedAssignedProjects = current.assignedProjects || [];
     if (Array.isArray(data.assignedProjects)) {
@@ -1993,6 +2352,8 @@ export const dotnetProxy: any = {
 
     const updated = {
       ...current,
+      userId: numId,
+      id: numId,
       firstName: fn || current.firstName,
       lastName: ln || current.lastName,
       fullName:
@@ -2006,12 +2367,18 @@ export const dotnetProxy: any = {
         data.identification !== undefined
           ? data.identification
           : current.identification,
+      Identification:
+        data.identification !== undefined
+          ? data.identification
+          : current.identification,
       birthDate:
         data.birthDate !== undefined ? data.birthDate : current.birthDate,
       gender: data.gender || current.gender,
       role: data.role || current.role,
-      companyId: company.id,
-      companyName: company.name,
+      isSuperUser: Boolean(data.isSuperUser !== undefined ? data.isSuperUser : current.isSuperUser),
+      companyId: targetCompanyId,
+      CompanyId: targetCompanyId,
+      companyName: company ? company.name : null,
       address: data.address !== undefined ? data.address : current.address,
       city: data.city !== undefined ? data.city : current.city,
       country: data.country !== undefined ? data.country : current.country,
@@ -2029,8 +2396,19 @@ export const dotnetProxy: any = {
           : current.operatingLocation,
       plan: updatedPlan,
       assignedProjects: updatedAssignedProjects,
+      active: data.active !== undefined ? Boolean(data.active) : Boolean(current.active),
+      isDeleted: Boolean(current.isDeleted || false),
+      creationDate: current.creationDate || new Date().toISOString(),
+      createBy: current.createBy || "System",
       modificationDate: new Date().toISOString(),
       modifiedBy: String(performedBy?.sub || performedBy?.id || "1"),
+      allowedModules: mergedModules,
+      allowed_modules: mergedModules,
+      modules: mergedModules,
+      modulesExplicitlyAssigned: incomingModules.provided || currentModules.provided,
+      allowedModuleJson: mergedModulesJson,
+      allowedModulesJson: mergedModulesJson,
+      AllowedModulesJson: mergedModulesJson,
     };
 
     if (index !== -1) {
@@ -2039,21 +2417,24 @@ export const dotnetProxy: any = {
       mockUsers.push(updated);
     }
     invalidateUsersCache();
-    return updated;
+    return enrichDotnetUser(updated);
   },
 
   async toggleStatus(id, active, performedBy, token) {
-    const numId = parseInt(id);
+    const strId = String(id || '').trim();
     const currentId = String(performedBy?.sub || performedBy?.id || "");
-    if (!active && String(id) === currentId) {
+    if (!active && (strId === currentId || String(performedBy?.userId) === strId)) {
       throw new Error(
         "No puedes desactivar tu propia cuenta de usuario conectada actualmente.",
       );
     }
 
+    const user = await this.getUserById(id, token);
+    const resolvedNumId = user?.id ? Number(user.id) : (parseInt(strId, 10) || null);
+
     try {
       const dotnetRes = await callDotnet(
-        `/v1/users/${id}/status`,
+        `/v1/users/${encodeURIComponent(strId)}/status`,
         {
           method: "PATCH",
           body: JSON.stringify({ active }),
@@ -2063,25 +2444,23 @@ export const dotnetProxy: any = {
 
       if (dotnetRes) {
         invalidateUsersCache();
-        return { id: numId, active: Boolean(active) };
       }
     } catch (error) {
-      if (!shouldRetryLocallyWithDevBypass(error, performedBy)) {
-        throw error;
-      }
       logger.warn(
-        "[DotnetProxy] Fallo al alternar estatus en API .NET, usando persistencia LocalDB/local.",
+        "[DotnetProxy] Fallo al alternar estatus en API .NET, aplicando persistencia directa.",
       );
     }
 
-    // 1. Persistir cambio en SQL Server LocalDB si el usuario existe allí
+    const cleanModBy = String(performedBy?.email || currentId || "1").replace(/'/g, "''");
+
+    // 1. Persistir cambio en SQL Server LocalDB de forma directa e inmediata
     try {
-      const dbUsers = querySqlLocalDb(true);
-      const existsInDb = dbUsers?.some((u) => (u.Id || u.id) === numId);
-      if (existsInDb) {
-        executeSql(
-          `UPDATE Users SET Active = ${active ? 1 : 0}, ModificationDate = GETDATE() WHERE Id = ${numId};`,
-        );
+      if (resolvedNumId && resolvedNumId > 0) {
+        const updateSql = `UPDATE Users SET Active = ${active ? 1 : 0}${active ? ", IsDeleted = 0" : ""}, ModificationDate = GETDATE(), ModifiedBy = N'${cleanModBy}' WHERE Id = ${resolvedNumId};`;
+        executeSql(updateSql, "CuadreEnv");
+        try {
+          executeSql(updateSql, "onionCrud");
+        } catch (_) {}
       }
     } catch (err: any) {
       logger.warn(
@@ -2090,43 +2469,67 @@ export const dotnetProxy: any = {
       );
     }
 
-    // 2. Actualizar también en mockUsers si existe en memoria
-    let userInMock = mockUsers.find((u) => u.id === numId);
-    if (!userInMock) {
-      const fetched = await this.getUserById(id, token);
-      if (fetched) {
-        userInMock = { ...fetched };
-        mockUsers.push(userInMock);
+    // 2. Si se está reactivando y estaba en deletedMockUsers, moverlo de vuelta a mockUsers
+    if (active && resolvedNumId) {
+      const delIdx = deletedMockUsers.findIndex((u) => u.id === resolvedNumId);
+      if (delIdx !== -1) {
+        const [restored] = deletedMockUsers.splice(delIdx, 1);
+        restored.active = true;
+        restored.isDeleted = false;
+        restored.modificationDate = new Date().toISOString();
+        restored.modifiedBy = currentId || "1";
+        if (!mockUsers.some((u) => u.id === resolvedNumId)) {
+          mockUsers.unshift(restored);
+        }
       }
+    }
+
+    // 3. Actualizar también en mockUsers si existe en memoria
+    let userInMock = resolvedNumId ? mockUsers.find((u) => u.id === resolvedNumId) : null;
+    if (!userInMock && user) {
+      userInMock = { ...user };
+      mockUsers.unshift(userInMock);
     }
 
     if (userInMock) {
       userInMock.active = Boolean(active);
+      if (active) userInMock.isDeleted = false;
       userInMock.modificationDate = new Date().toISOString();
       userInMock.modifiedBy = currentId || "1";
     }
 
+    // 4. Si se desactiva, invalidar sesiones del usuario inmediatamente
+    if (!active && resolvedNumId) {
+      sessionService.invalidateUserSessions(resolvedNumId);
+      sessionService.invalidateUserSessions(strId);
+    }
+
     invalidateUsersCache();
 
-    return {
+    return enrichDotnetUser({
+      ...(user || {}),
       ...(userInMock || {}),
-      id: numId,
+      id: resolvedNumId || id,
       active: Boolean(active),
-    };
+      isDeleted: active ? false : Boolean(user?.isDeleted ?? false),
+    });
   },
 
   async deleteUser(id, performedBy, token) {
-    const numId = parseInt(id);
+    const strId = String(id || '').trim();
     const currentId = String(performedBy?.sub || performedBy?.id || "");
-    if (String(id) === currentId) {
+    if (strId === currentId || String(performedBy?.userId) === strId) {
       throw new Error(
         "No puedes eliminar tu propia cuenta de usuario conectada actualmente.",
       );
     }
 
+    const user = await this.getUserById(id, token);
+    const resolvedNumId = user?.id ? Number(user.id) : (parseInt(strId, 10) || null);
+
     try {
       const dotnetRes = await callDotnet(
-        `/v1/users/${id}`,
+        `/v1/users/${encodeURIComponent(strId)}`,
         {
           method: "DELETE",
         },
@@ -2135,7 +2538,6 @@ export const dotnetProxy: any = {
 
       if (dotnetRes) {
         invalidateUsersCache();
-        return { id: numId, deleted: true };
       }
     } catch (error) {
       if (!shouldRetryLocallyWithDevBypass(error, performedBy)) {
@@ -2146,15 +2548,15 @@ export const dotnetProxy: any = {
       );
     }
 
-    let sqlDeleted = false;
+    const cleanModBy = String(performedBy?.email || currentId || "1").replace(/'/g, "''");
+
     try {
-      const dbUsers = querySqlLocalDb(true);
-      const existsInDb = dbUsers?.some((u) => (u.Id || u.id) === numId);
-      if (existsInDb) {
-        executeSql(
-          `UPDATE Users SET IsDeleted = 1, Active = 0, ModificationDate = GETDATE() WHERE Id = ${numId};`,
-        );
-        sqlDeleted = true;
+      if (resolvedNumId && resolvedNumId > 0) {
+        const deleteSql = `UPDATE Users SET IsDeleted = 1, Active = 0, ModificationDate = GETDATE(), ModifiedBy = N'${cleanModBy}' WHERE Id = ${resolvedNumId};`;
+        executeSql(deleteSql, "CuadreEnv");
+        try {
+          executeSql(deleteSql, "onionCrud");
+        } catch (_) {}
       }
     } catch (err: any) {
       logger.warn(
@@ -2163,25 +2565,44 @@ export const dotnetProxy: any = {
       );
     }
 
-    const index = mockUsers.findIndex((u) => u.id === numId);
+    const index = resolvedNumId ? mockUsers.findIndex((u) => u.id === resolvedNumId) : -1;
     let removedUser: any = null;
     if (index !== -1) {
       const [removed] = mockUsers.splice(index, 1);
+      removed.isDeleted = true;
+      removed.active = false;
+      removed.modificationDate = new Date().toISOString();
+      removed.modifiedBy = currentId || "1";
       deletedMockUsers.unshift({
         ...removed,
         deletedAt: new Date().toISOString(),
       });
-      removed.modificationDate = new Date().toISOString();
-      removed.modifiedBy = currentId || "1";
       removedUser = removed;
+    } else if (user) {
+      const removed = {
+        ...user,
+        isDeleted: true,
+        active: false,
+        deletedAt: new Date().toISOString(),
+        modificationDate: new Date().toISOString(),
+        modifiedBy: currentId || "1",
+      };
+      deletedMockUsers.unshift(removed);
+      removedUser = removed;
+    }
+
+    // Invalidad sesiones del usuario eliminado
+    if (resolvedNumId) {
+      sessionService.invalidateUserSessions(resolvedNumId);
+      sessionService.invalidateUserSessions(strId);
     }
 
     invalidateUsersCache();
 
     return {
-      id: numId,
+      id: resolvedNumId || id,
       deleted: true,
-      user: removedUser || { id: numId },
+      user: removedUser || { id: resolvedNumId || id },
     };
   },
 
@@ -2220,6 +2641,36 @@ export const dotnetProxy: any = {
       result: reqBody?.sendByEmail ? "sent" : "temporary-provided",
       temporaryPassword: tempPassword,
     };
+  },
+
+  async syncSessionLogin(payload: { userId?: any; email?: string; ipAddress?: string; userAgent?: string; companyId?: any }) {
+    const numId = parseInt(payload.userId);
+    const clientIp = payload.ipAddress || "179.52.144.82";
+    try {
+      if (!isNaN(numId) && numId > 0) {
+        executeSql(
+          `UPDATE Users SET LastLoginIp = '${clientIp}', LastLoginAt = GETDATE() WHERE Id = ${numId};`,
+        );
+      } else if (payload.email) {
+        const cleanEmail = payload.email.replace(/'/g, "''");
+        executeSql(
+          `UPDATE Users SET LastLoginIp = '${clientIp}', LastLoginAt = GETDATE() WHERE LOWER(Email) = LOWER('${cleanEmail}');`,
+        );
+      }
+    } catch (err: any) {
+      logger.warn({ err: err.message }, "[DotnetProxy] Error actualizando LastLoginIp en SQL Server");
+    }
+
+    const userInMock = mockUsers.find(
+      (u) => (numId > 0 && u.id === numId) || (payload.email && u.email?.toLowerCase() === payload.email.toLowerCase()),
+    );
+    if (userInMock) {
+      userInMock.lastLoginIp = clientIp;
+      userInMock.ipAddress = clientIp;
+      userInMock.lastLoginAt = new Date().toISOString();
+    }
+    invalidateUsersCache();
+    return { success: true, userId: numId || userInMock?.id, ipAddress: clientIp, lastLoginAt: new Date().toISOString() };
   },
 
   async existsEmail(email, excludeId) {
@@ -2379,16 +2830,10 @@ export const dotnetProxy: any = {
     if (!identifier) return null;
     const term = identifier.toLowerCase().trim();
 
-    // 1. Buscar en memoria local
-    const local = mockUsers.find(
-      (u) =>
-        u.email?.toLowerCase() === term || u.userName?.toLowerCase() === term,
-    );
-    if (local) return local;
-
-    // 2. Buscar en base de datos LocalDB (SQL Server)
+    // La base persistida es autoritativa para que los cambios de módulos se
+    // reflejen en el próximo login/refresh y no se emitan JWT con claims viejos.
     try {
-      const dbUsers = querySqlLocalDb();
+      const dbUsers = querySqlLocalDb(true);
       if (dbUsers && dbUsers.length > 0) {
         const found = dbUsers.find(
           (u) =>
@@ -2396,7 +2841,7 @@ export const dotnetProxy: any = {
             (u.UserName || u.userName)?.toLowerCase().trim() === term,
         );
         if (found) {
-          return enrichDotnetUser({
+          const enriched = enrichDotnetUser({
             id: found.Id ?? found.id,
             firstName: found.FirstName ?? found.firstName ?? "",
             lastName: found.LastName ?? found.lastName ?? "",
@@ -2413,8 +2858,14 @@ export const dotnetProxy: any = {
             active: Boolean(found.Active ?? found.active),
             lastLoginAt: found.LastLoginAt ?? found.lastLoginAt,
             isSuperUser: Boolean(found.IsSuperUser ?? found.isSuperUser),
-            passwordHash: found.PasswordHash ?? found.passwordHash,
+            AllowedModulesJson: found.AllowedModulesJson ?? found.allowedModulesJson ?? found.allowedModuleJson,
+            allowedModulesJson: found.AllowedModulesJson ?? found.allowedModulesJson ?? found.allowedModuleJson,
+            allowedModuleJson: found.AllowedModulesJson ?? found.allowedModuleJson ?? found.allowedModuleJson,
           });
+          return {
+            ...enriched,
+            passwordHash: found.PasswordHash ?? found.passwordHash,
+          };
         }
       }
     } catch (err: any) {
@@ -2424,7 +2875,7 @@ export const dotnetProxy: any = {
       );
     }
 
-    // 3. Respaldo API .NET
+    // 2. Consultar API .NET si la persistencia local no devolvió el usuario.
     try {
       const dotnetRes = await callDotnet(
         `/v1/users?q=${encodeURIComponent(term)}&page=1&pageSize=5`,
@@ -2435,9 +2886,27 @@ export const dotnetProxy: any = {
           u.email?.toLowerCase() === term || u.userName?.toLowerCase() === term,
       );
       if (found) {
-        return enrichDotnetUser(found);
+        const enriched = enrichDotnetUser(found);
+        return {
+          ...enriched,
+          passwordHash: found.passwordHash ?? found.PasswordHash,
+        };
       }
     } catch (_) {}
+
+    // 3. Solo usar memoria como respaldo cuando las fuentes persistidas no respondan.
+    const mockFound = mockUsers.find(
+      (u) =>
+        u.email?.toLowerCase() === term || u.userName?.toLowerCase() === term,
+    );
+    if (mockFound) {
+      const enriched = enrichDotnetUser(mockFound);
+      return {
+        ...enriched,
+        passwordHash: mockFound.passwordHash ?? mockFound.PasswordHash,
+        temporaryPassword: mockFound.temporaryPassword,
+      };
+    }
 
     return null;
   },

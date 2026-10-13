@@ -3,7 +3,7 @@
 // Flujo: SuperAdmin Login -> Crear Tenant -> Asignar Proyecto -> Validar Satélite -> Simular Mora -> Bloqueo
 // ============================================================================
 
-import { test, expect } from '@playwright/test';
+import { test, expect, Page, APIRequestContext } from '@playwright/test';
 
 test.describe('CuadreEnv USM - Ciclo de Vida del Tenant y Verificación Satélite', () => {
   const testCompany = {
@@ -12,7 +12,7 @@ test.describe('CuadreEnv USM - Ciclo de Vida del Tenant y Verificación Satélit
     email: `contacto_${Date.now()}@cibaotest.com`
   };
 
-  test('Flujo Completo: Onboarding de Tenant, Licenciamiento y Bloqueo por Mora', async ({ page, request }) => {
+  test('Flujo Completo: Onboarding de Tenant, Licenciamiento y Bloqueo por Mora', async ({ page, request }: { page: Page; request: APIRequestContext }) => {
     // 1. Acceso a la Plataforma USM e Inicio de Sesión
     await page.goto('/');
     await page.fill('input[placeholder*="usuario" i], input[type="text"]', 'admin');

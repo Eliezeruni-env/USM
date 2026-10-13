@@ -7,6 +7,9 @@
     "build": "rimraf dist && tsc",
     "start": "node dist/server.js",
     "dev": "tsx watch src/server.ts",
+    "test": "tsx scripts/test-user-module-assignment.ts && tsx scripts/test-granular-flow.ts",
+    "test:granular": "tsx scripts/test-granular-flow.ts",
+    "test:module-assignment": "tsx scripts/test-user-module-assignment.ts",
     "postinstall": "prisma skills sync || exit 0"
   },
   "dependencies": {

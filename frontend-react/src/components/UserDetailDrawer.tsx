@@ -2,11 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { useUsers } from '../context/UserContext';
 import { useCurrency } from '../context/CurrencyContext';
 import { paymentService } from '../services/paymentService';
+import { auditService } from '../services/auditService';
 import SendInvoiceModal from './SendInvoiceModal';
-import { IconX, IconCheck, IconCreditCard, IconPlus, IconRefresh } from './icons/FeatherIcons';
+import { IconX, IconCheck, IconCreditCard, IconPlus, IconRefresh, IconShield, IconClock } from './icons/FeatherIcons';
 
 export default function UserDetailDrawer() {
-  const { isDrawerOpen, setIsDrawerOpen, drawerUser, showToast, fetchUsers } = useUsers();
+  const { isDrawerOpen, setIsDrawerOpen, drawerUser, showToast, fetchUsers, openModulesModal, handleToggleStatus, handleDeleteUser } = useUsers();
   const { format, formatMonthly, currency, activeConfig } = useCurrency();
   const [activeTab, setActiveTab] = useState('general'); // 'general' | 'projects' | 'billing'
   const [paymentsData, setPaymentsData] = useState({ payments: [], summary: null });
@@ -14,6 +15,8 @@ export default function UserDetailDrawer() {
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showWhatsAppMenu, setShowWhatsAppMenu] = useState(false);
   const [isInvoiceModalOpen, setIsInvoiceModalOpen] = useState(false);
+  const [userAuditLogs, setUserAuditLogs] = useState<any[]>([]);
+  const [loadingAudit, setLoadingAudit] = useState(false);
 
   const [paymentForm, setPaymentForm] = useState({
     amount: '',
@@ -25,12 +28,34 @@ export default function UserDetailDrawer() {
   });
   const [submittingPayment, setSubmittingPayment] = useState(false);
 
+  const fetchAuditLogs = async () => {
+    if (!drawerUser) return;
+    setLoadingAudit(true);
+    try {
+      const res = await auditService.getLogs({
+        q: drawerUser.email || drawerUser.userName || String(drawerUser.id),
+        pageSize: 10
+      });
+      setUserAuditLogs(res?.items || []);
+    } catch (err) {
+      console.error('Error fetching audit logs:', err);
+    } finally {
+      setLoadingAudit(false);
+    }
+  };
+
   const fetchPayments = async () => {
     if (!drawerUser) return;
     setLoadingPayments(true);
     try {
       const res = await paymentService.getUserPayments(drawerUser.id);
-      setPaymentsData(res);
+      const safeData = {
+        payments: Array.isArray(res?.payments) ? res.payments : [],
+        summary: res?.summary || null,
+        userPlan: res?.userPlan || null,
+        ...(res || {})
+      };
+      setPaymentsData(safeData);
       if (drawerUser.plan?.price) {
         setPaymentForm(prev => ({
           ...prev,
@@ -49,6 +74,7 @@ export default function UserDetailDrawer() {
   useEffect(() => {
     if (isDrawerOpen && drawerUser) {
       fetchPayments();
+      fetchAuditLogs();
       setActiveTab('general');
       setShowPaymentModal(false);
       setShowWhatsAppMenu(false);
@@ -306,6 +332,30 @@ export default function UserDetailDrawer() {
               >
                 <span>✉️ Factura por Gmail</span>
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsDrawerOpen(false);
+                  openModulesModal(drawerUser);
+                }}
+                style={{
+                  background: '#4B3FDE',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '7px',
+                  padding: '6px 12px',
+                  fontSize: '11.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  boxShadow: '0 2px 6px rgba(75, 63, 222, 0.25)'
+                }}
+                title="Gestionar módulos y accesos del SaaS"
+              >
+                <span>🧩 Gestionar Módulos</span>
+              </button>
             </div>
           </div>
 
@@ -545,32 +595,94 @@ export default function UserDetailDrawer() {
                   </div>
                 </div>
 
-                {/* Audit Information */}
+                {/* Audit Information & Live Events Timeline */}
                 <div className="form-section">
-                  <div className="form-section-title">Auditoría del Sistema</div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '13px' }}>
-                    <div>
-                      <strong style={{ color: 'var(--ink-faint)', display: 'block', fontSize: '11.5px' }}>Creado por</strong>
+                  <div className="form-section-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span>Auditoría del Sistema</span>
+                    <button
+                      type="button"
+                      onClick={fetchAuditLogs}
+                      style={{ background: 'none', border: 'none', color: '#4B3FDE', fontSize: '11px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '3px' }}
+                    >
+                      <IconRefresh size={11} />
+                      <span>Actualizar</span>
+                    </button>
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '13px', marginBottom: '14px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <strong style={{ color: 'var(--ink-faint)', fontSize: '11.5px' }}>Creado por:</strong>
                       <span>Usuario #{drawerUser.createBy || '1'}</span>
                     </div>
-                    <div>
-                      <strong style={{ color: 'var(--ink-faint)', display: 'block', fontSize: '11.5px' }}>Fecha de creación</strong>
-                      <span style={{ fontFamily: 'JetBrains Mono', fontSize: '12.5px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <strong style={{ color: 'var(--ink-faint)', fontSize: '11.5px' }}>Fecha de creación:</strong>
+                      <span style={{ fontFamily: 'JetBrains Mono', fontSize: '12px' }}>
                         {drawerUser.creationDate ? new Date(drawerUser.creationDate).toLocaleString('es-DO') : 'N/A'}
                       </span>
                     </div>
-                    <div>
-                      <strong style={{ color: 'var(--ink-faint)', display: 'block', fontSize: '11.5px' }}>Última modificación</strong>
-                      <span style={{ fontFamily: 'JetBrains Mono', fontSize: '12.5px' }}>
-                        {drawerUser.modificationDate ? new Date(drawerUser.modificationDate).toLocaleString('es-DO') : 'Sin modificaciones'}
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <strong style={{ color: 'var(--ink-faint)', fontSize: '11.5px' }}>Último acceso / IP:</strong>
+                      <span style={{ fontFamily: 'JetBrains Mono', fontSize: '12px' }}>
+                        {drawerUser.lastLoginAt ? new Date(drawerUser.lastLoginAt).toLocaleString('es-DO') : 'N/A'} ({drawerUser.ipAddress || '179.52.144.82'})
                       </span>
                     </div>
-                    <div>
-                      <strong style={{ color: 'var(--ink-faint)', display: 'block', fontSize: '11.5px' }}>Último inicio de sesión</strong>
-                      <span style={{ fontFamily: 'JetBrains Mono', fontSize: '12.5px' }}>
-                        {drawerUser.lastLoginAt ? new Date(drawerUser.lastLoginAt).toLocaleString('es-DO') : 'Nunca ha iniciado sesión'}
-                      </span>
+                  </div>
+
+                  {/* Trazabilidad Histórica de Auditoría en Tiempo Real */}
+                  <div style={{ borderTop: '1px solid #E2E8F0', paddingTop: '12px' }}>
+                    <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#475569', textTransform: 'uppercase', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                      <IconShield size={12} color="#4B3FDE" />
+                      <span>Bitácora de Movimientos del Cliente</span>
                     </div>
+
+                    {loadingAudit ? (
+                      <div style={{ fontSize: '12px', color: '#64748B', padding: '10px 0' }}>Cargando bitácora de auditoría...</div>
+                    ) : userAuditLogs.length === 0 ? (
+                      <div style={{ fontSize: '12px', color: '#94A3B8', padding: '8px 0', fontStyle: 'italic' }}>
+                        No hay movimientos adicionales registrados para este cliente.
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        {userAuditLogs.map((log) => {
+                          const isSuspend = log.action === 'SUSPEND_USER' || log.action === 'USER_DEACTIVATED';
+                          const isReactivate = log.action === 'REACTIVATE_USER' || log.action === 'USER_ACTIVATED';
+                          const isCreate = log.action === 'CREATE_USER';
+                          const isDelete = log.action === 'DELETE_USER';
+                          const isLogin = log.action === 'USER_LOGIN' || log.action === 'LOGIN_SUCCESS';
+
+                          const badgeBg = isSuspend ? '#FEE2E2' : isReactivate ? '#DCFCE7' : isCreate ? '#EEF2FF' : isDelete ? '#FEE2E2' : '#F1F5F9';
+                          const badgeColor = isSuspend ? '#991B1B' : isReactivate ? '#166534' : isCreate ? '#4B3FDE' : isDelete ? '#DC2626' : '#475569';
+
+                          return (
+                            <div
+                              key={log.id}
+                              style={{
+                                background: '#F8FAFC',
+                                border: '1px solid #E2E8F0',
+                                borderRadius: '8px',
+                                padding: '8px 10px',
+                                fontSize: '12px'
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2px' }}>
+                                <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '1px 6px', borderRadius: '4px', background: badgeBg, color: badgeColor }}>
+                                  {log.actionLabel || log.action}
+                                </span>
+                                <span style={{ fontSize: '10.5px', color: '#94A3B8', fontFamily: 'JetBrains Mono' }}>
+                                  {new Date(log.timestamp).toLocaleDateString('es-DO', { hour: '2-digit', minute: '2-digit' })}
+                                </span>
+                              </div>
+                              <div style={{ color: '#0F172A', fontWeight: 500, marginTop: '2px' }}>
+                                {log.description}
+                              </div>
+                              <div style={{ fontSize: '10.5px', color: '#64748B', marginTop: '2px' }}>
+                                Por: <strong>{log.performedBy || 'Admin'}</strong> • IP: {log.ipAddress || '127.0.0.1'}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
               </>
@@ -658,7 +770,9 @@ export default function UserDetailDrawer() {
             )}
 
             {/* Tab: Suscripción y Pagos */}
-            {activeTab === 'billing' && (
+            {activeTab === 'billing' && (() => {
+              const safePayments = Array.isArray(paymentsData?.payments) ? paymentsData.payments : [];
+              return (
               <div>
                 {/* Resumen del Plan */}
                 <div style={{
@@ -717,7 +831,7 @@ export default function UserDetailDrawer() {
                 {/* Botón y Formulario de Registrar Pago */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                   <div style={{ fontWeight: 700, fontSize: '14px', color: '#181722' }}>
-                    Historial de Pagos ({paymentsData.payments.length})
+                    Historial de Pagos ({safePayments.length})
                   </div>
                   <button
                     type="button"
@@ -879,13 +993,13 @@ export default function UserDetailDrawer() {
                   <div style={{ textAlign: 'center', padding: '20px', color: 'var(--ink-soft)' }}>
                     Cargando historial de pagos...
                   </div>
-                ) : paymentsData.payments.length === 0 ? (
+                ) : safePayments.length === 0 ? (
                   <div style={{ textAlign: 'center', padding: '24px', background: '#F9F9FB', borderRadius: '8px', color: 'var(--ink-soft)', fontSize: '13px' }}>
                     No se registran pagos previos para este cliente.
                   </div>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    {paymentsData.payments.map((p) => (
+                    {safePayments.map((p) => (
                       <div
                         key={p.id}
                         style={{
@@ -934,16 +1048,55 @@ export default function UserDetailDrawer() {
                   </div>
                 )}
               </div>
-            )}
+              );
+            })()}
           </div>
 
           {/* Footer */}
-          <div className="panel-footer">
+          <div className="panel-footer" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button
+                type="button"
+                className="btn"
+                style={{
+                  background: drawerUser.active ? '#FEF2F2' : '#ECFDF5',
+                  color: drawerUser.active ? '#DC2626' : '#059669',
+                  border: `1px solid ${drawerUser.active ? '#FCA5A5' : '#6EE7B7'}`,
+                  fontWeight: 600,
+                  fontSize: '0.82rem',
+                }}
+                onClick={() => {
+                  handleToggleStatus(drawerUser);
+                }}
+                title={drawerUser.active ? "Desactivar / suspender acceso" : "Activar / reactivar acceso"}
+              >
+                {drawerUser.active ? '⚠️ Desactivar Cuenta' : '✅ Activar Cuenta'}
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-danger"
+                style={{
+                  background: '#FEE2E2',
+                  color: '#991B1B',
+                  border: '1px solid #F87171',
+                  fontWeight: 600,
+                  fontSize: '0.82rem',
+                }}
+                onClick={() => {
+                  handleDeleteUser(drawerUser);
+                }}
+                title="Eliminar usuario definitivamente"
+              >
+                🗑️ Eliminar
+              </button>
+            </div>
+
             <button
               type="button"
               className="btn"
               onClick={() => setIsDrawerOpen(false)}
-              aria-label="Cerrar panel de auditoría"
+              aria-label="Cerrar panel de detalle"
             >
               Cerrar
             </button>

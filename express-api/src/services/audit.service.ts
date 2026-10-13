@@ -204,6 +204,8 @@ export const auditService = {
       list = list.filter((item) => item.status === query.status);
     }
 
+    list.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+
     const total = list.length;
     const page = parseInt(query.page, 10) || 1;
     const pageSize = parseInt(query.pageSize, 10) || 15;

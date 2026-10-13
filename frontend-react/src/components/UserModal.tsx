@@ -5,6 +5,12 @@ import { userService } from '../services/userService';
 import { projectService } from '../services/projectService';
 import { mockAnalyticsService } from '../services/mockAnalyticsService';
 import { IconX, IconCheck, IconRefresh } from './icons/FeatherIcons';
+import {
+  CUADRE_ENV_MENU_CATALOG,
+  CUADRE_ENV_ALL_ITEMS,
+  DEFAULT_ROLE_MODULES,
+  resolveMenuItemAssignment
+} from '../constants/modules.constant';
 
 const DEFAULT_PROJECTS = [
   { id: 'PRJ-CUADRE', name: 'CuadreEnv SaaS', shortName: 'CuadreEnv', price: 49, description: 'Control de caja, arqueo ciego y cierres Z' }
@@ -49,6 +55,8 @@ export default function UserModal() {
 
   const [availableProjects, setAvailableProjects] = useState<any[]>(DEFAULT_PROJECTS);
   const [selectedProjectIds, setSelectedProjectIds] = useState<string[]>(['PRJ-CUADRE']);
+  const [selectedModuleIds, setSelectedModuleIds] = useState<string[]>([]);
+  const [unsupportedModuleIds, setUnsupportedModuleIds] = useState<string[]>([]);
   const [isDetectingIP, setIsDetectingIP] = useState(false);
 
   const [formData, setFormData] = useState<any>({
@@ -201,9 +209,17 @@ export default function UserModal() {
         }
       });
       setCompanySearch(currentUser.companyName || (currentUser.companyId === 0 ? 'Sin Empresa (SaaS Onboarding)' : ''));
+      const rawMods = currentUser.allowedModules ?? currentUser.modules ??
+        currentUser.AllowedModules ?? currentUser.AllowedModulesJson ??
+        currentUser.allowedModuleJson ?? currentUser.allowedModulesJson;
+      const assignment = resolveMenuItemAssignment(rawMods);
+      setSelectedModuleIds(assignment.itemIds);
+      setUnsupportedModuleIds(assignment.unsupportedIds);
       setErrors({});
     } else {
       setSelectedProjectIds(['PRJ-CUADRE']);
+      setSelectedModuleIds(DEFAULT_ROLE_MODULES['Admin'] || []);
+      setUnsupportedModuleIds([]);
       setFormData({
         firstName: '',
         lastName: '',
@@ -245,6 +261,36 @@ export default function UserModal() {
       setErrors({});
     }
   }, [modalMode, currentUser, isModalOpen]);
+
+  const handleToggleModule = (modId: string) => {
+    setSelectedModuleIds(prev =>
+      prev.includes(modId) ? prev.filter(id => id !== modId) : [...prev, modId]
+    );
+  };
+
+  const handleToggleSectionModules = (sectionItems: any[], selectAll: boolean) => {
+    const itemIds = sectionItems.map(i => i.id);
+    setSelectedModuleIds(prev => {
+      if (selectAll) {
+        return Array.from(new Set([...prev, ...itemIds]));
+      } else {
+        return prev.filter(id => !itemIds.includes(id));
+      }
+    });
+  };
+
+  const handleSelectAllModules = () => {
+    setSelectedModuleIds(CUADRE_ENV_ALL_ITEMS.map(i => i.id));
+  };
+
+  const handleDeselectAllModules = () => {
+    setSelectedModuleIds([]);
+  };
+
+  const handleResetRoleModules = (roleName: string) => {
+    const defaultMods = DEFAULT_ROLE_MODULES[roleName] || [];
+    setSelectedModuleIds(defaultMods);
+  };
 
   if (!isModalOpen) return null;
 
@@ -340,11 +386,29 @@ export default function UserModal() {
 
     setSubmitting(true);
     try {
-      const fullNameResolved = `${formData.firstName.trim()} ${formData.lastName.trim()}`.trim() || formData.userName;
+      // Si seleccionó todos los módulos disponibles, guardar como '*' (acceso total)
+      const isAllSelected =
+        selectedModuleIds.length === CUADRE_ENV_ALL_ITEMS.length &&
+        CUADRE_ENV_ALL_ITEMS.every((item) => selectedModuleIds.includes(item.id));
+      let modulesToSave: string[] = [];
+      if (isAllSelected) {
+        modulesToSave = ['*'];
+      } else {
+        // Guardar solo los IDs de items seleccionados (limpio, sin duplicados)
+        modulesToSave = Array.from(new Set(selectedModuleIds));
+      }
+
+      const fullNameResolved = `${formData.firstName || ''} ${formData.lastName || ''}`.trim() || formData.email;
+
       const payload = {
         ...formData,
         fullName: fullNameResolved,
         projectIds: selectedProjectIds,
+        allowedModules: modulesToSave,
+        modules: modulesToSave,
+        allowedModuleJson: JSON.stringify(modulesToSave),
+        allowedModulesJson: JSON.stringify(modulesToSave),
+        AllowedModulesJson: JSON.stringify(modulesToSave),
         assignedProjects: formData.assignedProjects && formData.assignedProjects.length > 0
           ? formData.assignedProjects
           : selectedProjectIds.map(id => {
@@ -612,10 +676,22 @@ export default function UserModal() {
                 <div
                   key={opt.id}
                   className={`role-opt ${formData.role === opt.id ? 'selected' : ''}`}
-                  onClick={() => handleChange('role', opt.id)}
+                  onClick={() => {
+                    handleChange('role', opt.id);
+                    if (DEFAULT_ROLE_MODULES[opt.id]) {
+                      setSelectedModuleIds(DEFAULT_ROLE_MODULES[opt.id]);
+                    }
+                  }}
                   role="button"
                   tabIndex={0}
-                  onKeyDown={(e) => e.key === 'Enter' && handleChange('role', opt.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      handleChange('role', opt.id);
+                      if (DEFAULT_ROLE_MODULES[opt.id]) {
+                        setSelectedModuleIds(DEFAULT_ROLE_MODULES[opt.id]);
+                      }
+                    }
+                  }}
                   aria-label={`Seleccionar rol ${opt.name}`}
                 >
                   <div className="name">{opt.name}</div>
@@ -937,6 +1013,205 @@ export default function UserModal() {
               <span style={{ fontSize: '13.5px', fontWeight: 800, color: '#4B3FDE' }}>
                 {formatMonthly(formData.plan?.price || 0)}
               </span>
+            </div>
+          </div>
+
+          {/* MÓDULOS Y NAVEGACIÓN PERMITIDA EN CUADREENV SAAS (28 MÓDULOS CANÓNICOS) */}
+          <div className="form-section" style={{ border: '1px solid #C7D2FE', background: '#FAF5FF', borderRadius: '12px', padding: '16px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '18px' }}>🧭</span>
+                <span style={{ fontWeight: 800, fontSize: '15px', color: '#31269B' }}>
+                  Módulos y Navegación Permitida en CuadreEnv SaaS
+                </span>
+                <span style={{
+                  padding: '2px 8px',
+                  borderRadius: '12px',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  background: '#EEECFD',
+                  color: '#4B3FDE'
+                }}>
+                  {selectedModuleIds.length} de {CUADRE_ENV_ALL_ITEMS.length} activos
+                </span>
+              </div>
+
+              {/* Botones de acción rápida */}
+              <div style={{ display: 'flex', gap: '6px' }}>
+                <button
+                  type="button"
+                  onClick={handleSelectAllModules}
+                  style={{
+                    background: '#FFFFFF',
+                    border: '1px solid #CBD5E1',
+                    borderRadius: '6px',
+                    padding: '4px 8px',
+                    fontSize: '11.5px',
+                    fontWeight: 600,
+                    color: '#0F172A',
+                    cursor: 'pointer'
+                  }}
+                >
+                  ✅ Marcar Todos
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDeselectAllModules}
+                  style={{
+                    background: '#FFFFFF',
+                    border: '1px solid #CBD5E1',
+                    borderRadius: '6px',
+                    padding: '4px 8px',
+                    fontSize: '11.5px',
+                    fontWeight: 600,
+                    color: '#64748B',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Limpiar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleResetRoleModules(formData.role)}
+                  style={{
+                    background: '#EEECFD',
+                    border: '1px solid #C7D2FE',
+                    borderRadius: '6px',
+                    padding: '4px 8px',
+                    fontSize: '11.5px',
+                    fontWeight: 600,
+                    color: '#4B3FDE',
+                    cursor: 'pointer'
+                  }}
+                >
+                  🔄 Según Rol ({formData.role})
+                </button>
+              </div>
+            </div>
+
+            {unsupportedModuleIds.length > 0 && (
+              <div
+                role="alert"
+                style={{
+                  padding: '10px 12px',
+                  marginBottom: '12px',
+                  borderRadius: '8px',
+                  border: '1px solid #FCD34D',
+                  background: '#FFFBEB',
+                  color: '#92400E',
+                  fontSize: '12px'
+                }}
+              >
+                La asignación guardada contiene IDs fuera del catálogo actual ({unsupportedModuleIds.join(', ')}).
+                Al guardar, se reemplazará por los módulos seleccionados.
+              </div>
+            )}
+
+            <p style={{ fontSize: '12px', color: '#64748B', margin: '0 0 14px 0' }}>
+              Elige con precisión cuáles de los módulos y rutas del SaaS podrá ver y operar este usuario. Al iniciar sesión en CuadreEnv, el menú lateral y las rutas responderán dinámicamente a esta configuración sin datos hardcodeados.
+            </p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              {CUADRE_ENV_MENU_CATALOG.map((sec) => {
+                const secItemIds = sec.items.map(i => i.id);
+                const activeInSection = secItemIds.filter(id => selectedModuleIds.includes(id)).length;
+                const allSecSelected = activeInSection === sec.items.length;
+
+                return (
+                  <div
+                    key={sec.section}
+                    style={{
+                      background: '#FFFFFF',
+                      border: '1px solid #E2E8F0',
+                      borderRadius: '10px',
+                      padding: '12px 14px',
+                      boxShadow: '0 1px 3px rgba(0,0,0,0.03)'
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', paddingBottom: '6px', borderBottom: '1px solid #F1F5F9' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <span style={{ fontWeight: 800, fontSize: '13px', color: '#1E293B' }}>
+                          {sec.section}
+                        </span>
+                        <span style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>
+                          ({activeInSection} de {sec.items.length})
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSectionModules(sec.items, !allSecSelected)}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: '#4B3FDE',
+                          fontSize: '11.5px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          padding: '2px 6px'
+                        }}
+                      >
+                        {allSecSelected ? 'Deseleccionar sección' : 'Seleccionar sección'}
+                      </button>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '8px' }}>
+                      {sec.items.map((item) => {
+                        const isChecked = selectedModuleIds.includes(item.id);
+                        return (
+                          <div
+                            key={item.id}
+                            onClick={() => handleToggleModule(item.id)}
+                            style={{
+                              border: isChecked ? '1.5px solid #4B3FDE' : '1px solid #E2E8F0',
+                              background: isChecked ? '#F5F3FF' : '#F8FAFC',
+                              borderRadius: '8px',
+                              padding: '8px 10px',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'flex-start',
+                              gap: '8px',
+                              transition: 'all 0.12s ease'
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => {}}
+                              style={{
+                                accentColor: '#4B3FDE',
+                                width: '15px',
+                                height: '15px',
+                                marginTop: '2px',
+                                cursor: 'pointer'
+                              }}
+                            />
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
+                                <span style={{ fontWeight: 700, fontSize: '12px', color: isChecked ? '#3229A8' : '#334155', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                  {item.name}
+                                </span>
+                                <span style={{
+                                  fontSize: '9.5px',
+                                  padding: '1px 5px',
+                                  borderRadius: '4px',
+                                  background: isChecked ? '#EEECFD' : '#E2E8F0',
+                                  color: isChecked ? '#4B3FDE' : '#64748B',
+                                  fontFamily: 'monospace'
+                                }}>
+                                  {item.route}
+                                </span>
+                              </div>
+                              <p style={{ fontSize: '10.5px', color: '#64748B', margin: '2px 0 0 0', lineHeight: '1.25', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                                {item.description}
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
