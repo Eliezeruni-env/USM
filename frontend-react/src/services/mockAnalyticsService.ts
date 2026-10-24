@@ -155,6 +155,26 @@ const DEFAULT_SUBSCRIPTIONS: SubscriptionPlan[] = [
     features: ['Acceso a los 5 proyectos del ecosistema', 'Usuarios ilimitados', 'API satélite dedicada', 'SLA 99.9% y soporte 24/7'],
     activeSubscribers: 16,
     status: 'active'
+  },
+  {
+    id: 'SUB-DISTRIB-CORP',
+    name: 'Distribución en Ruta & B2B Corporativo',
+    projectId: 'PRJ-CUADRE',
+    projectName: 'CuadreEnv SaaS',
+    badgeColor: '#0891B2',
+    price: 89,
+    currency: 'USD',
+    billingCycle: 'mensual',
+    userLimit: 15,
+    features: [
+      'Rutas de camiones y hojas de despacho',
+      'Liquidación automática a caja de surtidores',
+      'Cartera corporativa B2B y crédito a 15/30/60 días',
+      'Emisión de facturas NCF B01 (Crédito Fiscal)',
+      'Venta fraccionada por pesos o medidas en POS'
+    ],
+    activeSubscribers: 28,
+    status: 'active'
   }
 ];
 
@@ -168,6 +188,20 @@ export const PERMISSIONS_CATALOG: RolePermission[] = [
   { id: 'sales:edit', name: 'Editar Ventas', description: 'Modificar borradores y partidas de venta', category: 'Ventas & POS', moduleCode: 'sales', action: 'edit' },
   { id: 'sales:delete', name: 'Anular Ventas', description: 'Cancelar y anular operaciones de venta', category: 'Ventas & POS', moduleCode: 'sales', action: 'delete' },
   { id: 'sales:export', name: 'Exportar Ventas', description: 'Descargar reportes y cierres comerciales', category: 'Ventas & POS', moduleCode: 'sales', action: 'export' },
+
+  // sales.corporate (Ventas Corporativas B2B)
+  { id: 'corporate.read', name: 'Consultar Cartera B2B', description: 'Consultar cartera corporativa y estados de cuenta', category: 'Ventas Corporativas & B2B', moduleCode: 'sales.corporate', action: 'view' },
+  { id: 'corporate.write', name: 'Crear Órdenes & Crédito', description: 'Crear órdenes comerciales y asignar límites de crédito', category: 'Ventas Corporativas & B2B', moduleCode: 'sales.corporate', action: 'create' },
+  { id: 'corporate.approve_credit', name: 'Aprobar Exceso de Crédito', description: 'Autorizar despacho cuando excede el límite de crédito', category: 'Ventas Corporativas & B2B', moduleCode: 'sales.corporate', action: 'approve' },
+
+  // sales.distribution (Rutas de Distribución & Surtidores)
+  { id: 'distribution.manifest', name: 'Cargar Manifiesto Camión', description: 'Crear y cargar hojas de despacho a camiones', category: 'Rutas & Distribución', moduleCode: 'sales.distribution', action: 'create' },
+  { id: 'distribution.sell', name: 'Venta en Ruta', description: 'Registrar ventas en calle desde el vehículo', category: 'Rutas & Distribución', moduleCode: 'sales.distribution', action: 'create' },
+  { id: 'distribution.liquidate', name: 'Liquidar Surtidor', description: 'Liquidar chofer/surtidor y cuadrar efectivo con caja', category: 'Rutas & Distribución', moduleCode: 'sales.distribution', action: 'edit' },
+
+  // products.detail_sales (Venta al Detalle / Fraccionada)
+  { id: 'products.detail_sales', name: 'Venta Fraccionada en POS', description: 'Despacho por valor en dinero o fracción de medida', category: 'Venta al Detalle', moduleCode: 'products.detail_sales', action: 'view' },
+  { id: 'detail_sales.fractional', name: 'Despacho de Menudeo', description: 'Habilitar pesaje fraccionado desde sacos y empaques grandes', category: 'Venta al Detalle', moduleCode: 'products.detail_sales', action: 'create' },
 
   // cashregister
   { id: 'cashregister:view', name: 'Ver Caja Registradora', description: 'Consultar estado de turno y balances', category: 'Caja Registradora & Turnos', moduleCode: 'cashregister', action: 'view' },
@@ -237,7 +271,7 @@ export const DEFAULT_ROLES: CustomRole[] = [
     companyId: 0,
     companyName: 'Global / Sistema',
     userCount: 4,
-    modules: ['dashboard', 'sales', 'cashregister', 'billing', 'receivables', 'customers', 'inventory', 'purchases', 'reports', 'audit', 'company'],
+    modules: ['dashboard', 'sales', 'sales.corporate', 'sales.distribution', 'products.detail_sales', 'cashregister', 'billing', 'receivables', 'customers', 'inventory', 'purchases', 'reports', 'audit', 'company'],
     permissions: ALL_CANONICAL_PERMS,
     isSystem: true,
     isSystemRole: true
@@ -250,7 +284,7 @@ export const DEFAULT_ROLES: CustomRole[] = [
     companyId: 0,
     companyName: 'Global / Sistema',
     userCount: 8,
-    modules: ['dashboard', 'sales', 'cashregister', 'billing', 'receivables', 'customers', 'inventory', 'purchases', 'reports', 'audit', 'company'],
+    modules: ['dashboard', 'sales', 'sales.corporate', 'sales.distribution', 'products.detail_sales', 'cashregister', 'billing', 'receivables', 'customers', 'inventory', 'purchases', 'reports', 'audit', 'company'],
     permissions: ALL_CANONICAL_PERMS,
     isSystem: true,
     isSystemRole: true
@@ -333,8 +367,28 @@ export const DEFAULT_ROLES: CustomRole[] = [
     companyId: 0,
     companyName: 'Global / Sistema',
     userCount: 38,
-    modules: ['dashboard', 'sales', 'cashregister', 'customers'],
-    permissions: ['dashboard:view', 'sales:view', 'sales:create', 'cashregister:view', 'cashregister:create', 'customers:view'],
+    modules: ['dashboard', 'sales', 'cashregister', 'customers', 'products.detail_sales'],
+    permissions: [
+      'dashboard:view', 'sales:view', 'sales:create', 'cashregister:view', 'cashregister:create', 'customers:view',
+      'products.detail_sales', 'detail_sales.fractional'
+    ],
+    isSystem: true,
+    isSystemRole: true
+  },
+  {
+    id: 'ROLE-SURTIDOR',
+    name: 'Surtidor / Chofer de Reparto',
+    description: 'Acceso exclusivo a la interfaz de su ruta asignada para registrar ventas y liquidar el camión en base',
+    color: '#D97706',
+    companyId: 0,
+    companyName: 'Global / Sistema',
+    userCount: 16,
+    modules: ['sales.distribution'],
+    permissions: [
+      'distribution.manifest',
+      'distribution.sell',
+      'distribution.liquidate'
+    ],
     isSystem: true,
     isSystemRole: true
   },

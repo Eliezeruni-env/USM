@@ -1,15 +1,18 @@
 import dotenv from 'dotenv';
 import path from 'path';
 
-// Load .env
+// Load .env: local directory first, then express-api root, then monorepo root fallback
+dotenv.config();
+dotenv.config({ path: path.resolve(__dirname, '../.env') });
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
-dotenv.config(); // fallback to current working directory
 
 const nodeEnv = process.env.NODE_ENV || 'development';
 const isProd = nodeEnv === 'production';
 
-const jwtSecret = process.env.JWT_SECRET || (isProd ? '' : 'cuadreenv_super_secret_jwt_key_2026_dev_minimum_32chars!');
+const jwtSecret = process.env.JWT_SECRET || process.env.DOTNET_JWT_KEY || (isProd ? '' : 'dev-local-key-please-change-in-production-32chars!');
 const refreshSecret = process.env.REFRESH_SECRET || (isProd ? '' : 'cuadreenv_refresh_token_super_secret_key_2026_dev_32chars!');
+const jwtIssuer = process.env.JWT_ISSUER || process.env.DOTNET_JWT_ISSUER || 'onion-api';
+const jwtAudience = process.env.JWT_AUDIENCE || process.env.DOTNET_JWT_AUDIENCE || 'onion-api-audience';
 
 if (isProd) {
   if (!jwtSecret || jwtSecret.length < 32 || jwtSecret.includes('dev')) {
@@ -24,9 +27,12 @@ if (isProd) {
 
 export const config = {
   port: Number(process.env.PORT) || 3000,
+  corsOrigin: process.env.CORS_ORIGIN || '',
   nodeEnv,
   jwtSecret,
   refreshSecret,
+  jwtIssuer,
+  jwtAudience,
   saasEntitlementsApiKey: process.env.SAAS_ENTITLEMENTS_API_KEY || '',
   userManagementEmail: process.env.USER_MANAGEMENT_EMAIL || 'admin@cuadre.com',
   userManagementPassword: process.env.USER_MANAGEMENT_PASSWORD || 'admin123',
@@ -34,7 +40,7 @@ export const config = {
   useDotnetApi: process.env.USE_DOTNET_API !== 'false',
   db: {
     host: process.env.SQL_SERVER_HOST || '(localdb)\\MSSQLLocalDB',
-    database: process.env.SQL_SERVER_DB || 'onionCrud',
+    database: process.env.SQL_SERVER_DB || 'CuadreEnv',
     user: process.env.SQL_SERVER_USER || '',
     password: process.env.SQL_SERVER_PASSWORD || ''
   },

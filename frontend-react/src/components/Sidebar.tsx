@@ -11,10 +11,19 @@ import {
   IconCreditCard,
   IconLayers,
   IconShield,
-  IconTrendingUp
+  IconTrendingUp,
+  IconBriefcase,
 } from "./icons/FeatherIcons";
 
-export default function Sidebar({ activeView = 'users', onSelectView }) {
+interface SidebarProps {
+  activeView?: string;
+  onSelectView?: (view: string) => void;
+}
+
+export default function Sidebar({
+  activeView = "users",
+  onSelectView,
+}: SidebarProps) {
   return (
     <aside className="sidebar">
       {/* Brand */}
@@ -29,12 +38,17 @@ export default function Sidebar({ activeView = 'users', onSelectView }) {
       </div>
 
       {/* Main Panel */}
-      <div className="sb-item" onClick={() => onSelectView?.('users')}>
-        <IconDashboard size={17} />
-        <span>Panel principal</span>
+      <div
+        className={`sb-item ${activeView === "analytics" ? "active" : ""}`}
+        onClick={() => onSelectView?.("analytics")}
+        role="button"
+        tabIndex={0}
+      >
+        <IconTrendingUp size={17} />
+        <span>Métricas en Vivo</span>
       </div>
 
-      {/* Commercial Operations Section */}
+      {/* Commercial Operations Section
       <div className="sb-section">Operaciones comerciales</div>
       <div className="sb-item">
         <IconCart size={17} />
@@ -43,13 +57,23 @@ export default function Sidebar({ activeView = 'users', onSelectView }) {
       <div className="sb-item">
         <IconInvoice size={17} />
         <span>Facturación &amp; NCF</span>
-      </div>
+      </div> */}
 
       {/* Administration Section */}
       <div className="sb-section">Administración y SaaS</div>
       <div
-        className={`sb-item ${activeView === 'users' ? 'active' : ''}`}
-        onClick={() => onSelectView?.('users')}
+        className={`sb-item ${activeView === "companies" ? "active" : ""}`}
+        onClick={() => onSelectView?.("companies")}
+        role="button"
+        tabIndex={0}
+      >
+        <IconBriefcase size={17} />
+        <span>Tenant Hub (Empresas)</span>
+      </div>
+
+      <div
+        className={`sb-item ${activeView === "users" ? "active" : ""}`}
+        onClick={() => onSelectView?.("users")}
         role="button"
         tabIndex={0}
       >
@@ -58,8 +82,8 @@ export default function Sidebar({ activeView = 'users', onSelectView }) {
       </div>
 
       <div
-        className={`sb-item ${activeView === 'projects' ? 'active' : ''}`}
-        onClick={() => onSelectView?.('projects')}
+        className={`sb-item ${activeView === "projects" ? "active" : ""}`}
+        onClick={() => onSelectView?.("projects")}
         role="button"
         tabIndex={0}
       >
@@ -68,8 +92,8 @@ export default function Sidebar({ activeView = 'users', onSelectView }) {
       </div>
 
       <div
-        className={`sb-item ${activeView === 'payments' ? 'active' : ''}`}
-        onClick={() => onSelectView?.('payments')}
+        className={`sb-item ${activeView === "payments" ? "active" : ""}`}
+        onClick={() => onSelectView?.("payments")}
         role="button"
         tabIndex={0}
       >
@@ -78,8 +102,8 @@ export default function Sidebar({ activeView = 'users', onSelectView }) {
       </div>
 
       <div
-        className={`sb-item ${activeView === 'reports' ? 'active' : ''}`}
-        onClick={() => onSelectView?.('reports')}
+        className={`sb-item ${activeView === "reports" ? "active" : ""}`}
+        onClick={() => onSelectView?.("reports")}
         role="button"
         tabIndex={0}
       >
@@ -88,28 +112,18 @@ export default function Sidebar({ activeView = 'users', onSelectView }) {
       </div>
 
       <div
-        className={`sb-item ${activeView === 'tickets' ? 'active' : ''}`}
-        onClick={() => onSelectView?.('tickets')}
+        className={`sb-item ${activeView === "tickets" ? "active" : ""}`}
+        onClick={() => onSelectView?.("tickets")}
         role="button"
         tabIndex={0}
       >
         <IconLifeBuoy size={17} />
-        <span>Soporte &amp; Quejas</span>
+        <span>Prospectos &amp; Demos</span>
       </div>
 
       <div
-        className={`sb-item ${activeView === 'analytics' ? 'active' : ''}`}
-        onClick={() => onSelectView?.('analytics')}
-        role="button"
-        tabIndex={0}
-      >
-        <IconTrendingUp size={17} />
-        <span>Métricas en Vivo</span>
-      </div>
-
-      <div
-        className={`sb-item ${activeView === 'subscriptions' ? 'active' : ''}`}
-        onClick={() => onSelectView?.('subscriptions')}
+        className={`sb-item ${activeView === "subscriptions" ? "active" : ""}`}
+        onClick={() => onSelectView?.("subscriptions")}
         role="button"
         tabIndex={0}
       >
@@ -118,8 +132,8 @@ export default function Sidebar({ activeView = 'users', onSelectView }) {
       </div>
 
       <div
-        className={`sb-item ${activeView === 'roles' ? 'active' : ''}`}
-        onClick={() => onSelectView?.('roles')}
+        className={`sb-item ${activeView === "roles" ? "active" : ""}`}
+        onClick={() => onSelectView?.("roles")}
         role="button"
         tabIndex={0}
       >
@@ -128,8 +142,8 @@ export default function Sidebar({ activeView = 'users', onSelectView }) {
       </div>
 
       <div
-        className={`sb-item ${activeView === 'project-modules' ? 'active' : ''}`}
-        onClick={() => onSelectView?.('project-modules')}
+        className={`sb-item ${activeView === "project-modules" ? "active" : ""}`}
+        onClick={() => onSelectView?.("project-modules")}
         role="button"
         tabIndex={0}
       >
@@ -138,8 +152,8 @@ export default function Sidebar({ activeView = 'users', onSelectView }) {
       </div>
 
       <div
-        className={`sb-item ${activeView === 'audit' ? 'active' : ''}`}
-        onClick={() => onSelectView?.('audit')}
+        className={`sb-item ${activeView === "audit" ? "active" : ""}`}
+        onClick={() => onSelectView?.("audit")}
         role="button"
         tabIndex={0}
       >
@@ -148,8 +162,8 @@ export default function Sidebar({ activeView = 'users', onSelectView }) {
       </div>
 
       <div
-        className={`sb-item ${activeView === 'settings' ? 'active' : ''}`}
-        onClick={() => onSelectView?.('settings')}
+        className={`sb-item ${activeView === "settings" ? "active" : ""}`}
+        onClick={() => onSelectView?.("settings")}
         role="button"
         tabIndex={0}
       >
@@ -159,4 +173,3 @@ export default function Sidebar({ activeView = 'users', onSelectView }) {
     </aside>
   );
 }
-

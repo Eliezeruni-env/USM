@@ -21,6 +21,8 @@ import satelliteOpsRoutes from './routes/satelliteOps.routes';
 import { rolesController } from './controllers/roles.controller';
 import { dotnetProxy } from './services/dotnetProxy.service';
 import { auditService } from './services/audit.service';
+import { delinquencyService } from './services/delinquency.service';
+import { dbService } from './services/db.service';
 
 const app = express();
 
@@ -36,11 +38,29 @@ const allowedCorsHeaders = [
   'X-Timestamp',
   'X-Nonce',
   'X-Satellite-Key',
-  'X-Api-Key'
+  'X-Api-Key',
+  'X-Device-Id',
+  'Device-Id',
+  'device-id'
 ];
 
+const corsOriginSetting = config.corsOrigin ? config.corsOrigin.trim() : '';
+let corsOriginConfig: cors.CorsOptions['origin'] = true;
+
+if (corsOriginSetting && corsOriginSetting !== '*') {
+  const allowedOrigins = corsOriginSetting.split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean);
+  corsOriginConfig = (origin, callback) => {
+    // Permitir requests sin origin (Postman, curl, server-to-server) o orígenes en lista blanca
+    if (!origin || allowedOrigins.includes(origin) || allowedOrigins.includes('*')) {
+      callback(null, true);
+    } else {
+      callback(new Error(`Origen CORS no permitido: ${origin}`));
+    }
+  };
+}
+
 app.use(cors({
-  origin: true,
+  origin: corsOriginConfig,
   credentials: true,
   allowedHeaders: allowedCorsHeaders,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH']
@@ -257,6 +277,14 @@ app.use('/v1/users', userRoutes);
 app.use('/api/v1/users', userRoutes);
 app.use('/api/companies', companyRoutes);
 app.use('/api/Company', companyRoutes);
+app.use('/v1/Company', companyRoutes);
+app.use('/api/v1/Company', companyRoutes);
+app.use('/v1/companies', companyRoutes);
+app.use('/api/v1/companies', companyRoutes);
+app.use('/CompanySettings', companyRoutes);
+app.use('/api/CompanySettings', companyRoutes);
+app.use('/v1/CompanySettings', companyRoutes);
+app.use('/api/v1/CompanySettings', companyRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/tickets', ticketRoutes);
 
@@ -264,70 +292,120 @@ app.use('/api/tickets', ticketRoutes);
 app.use('/api/roles', rolesRoutes);
 app.use('/v1/roles', rolesRoutes);
 app.use('/api/v1/roles', rolesRoutes);
-app.get('/api/projects', (_req: Request, res: Response) => res.json({ data: dotnetProxy.getProjects() }));
-app.get('/api/projects/:id', (req: Request, res: Response) => {
-  const p = (dotnetProxy.getProjects() as any[]).find(proj => proj.id === req.params.id);
-  if (!p) return res.status(404).json({ success: false, message: 'Proyecto no encontrado' });
-  res.json({ success: true, data: p });
+app.get('/api/projects', async (_req: Request, res: Response) => {
+  try {
+    const projects = await dotnetProxy.getProjects();
+    res.json({ data: projects });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+app.get('/api/projects/:id', async (req: Request, res: Response) => {
+  try {
+    const projects = await dotnetProxy.getProjects();
+    const p = (projects as any[]).find(proj => proj.id === req.params.id);
+    if (!p) return res.status(404).json({ success: false, message: 'Proyecto no encontrado' });
+    res.json({ success: true, data: p });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message });
+  }
 });
 
-app.post('/api/projects', (req: AuthenticatedRequest, res: Response) => {
-  const created = dotnetProxy.createProject(req.body, req.user);
-  auditService.log({
-    action: 'CREATE_PROJECT',
-    actionLabel: 'Creación de Proyecto',
-    entityType: 'PROJECT',
-    entityId: created.id,
-    description: `Plataforma "${created.name}" (${created.id}) agregada al catálogo con canon de $${created.price} ${created.currency}/mes`,
-    performedBy: req.user?.name || req.user?.fullName || 'Admin Principal',
-    userEmail: req.user?.email || 'admin@cuadreenv.com',
-    severity: 'MEDIUM',
-    details: { projectId: created.id, name: created.name, price: created.price, category: created.category }
-  });
-  res.status(201).json({ success: true, data: created });
+app.post('/api/projects', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const created = await dotnetProxy.createProject(req.body, req.user);
+    auditService.log({
+      action: 'CREATE_PROJECT',
+      actionLabel: 'Creación de Proyecto',
+      entityType: 'PROJECT',
+      entityId: created.id,
+      description: `Plataforma "${created.name}" (${created.id}) agregada al catálogo con canon de $${created.price} ${created.currency}/mes`,
+      performedBy: req.user?.name || req.user?.fullName || 'Admin Principal',
+      userEmail: req.user?.email || 'admin@cuadreenv.com',
+      severity: 'MEDIUM',
+      details: { projectId: created.id, name: created.name, price: created.price, category: created.category }
+    });
+    res.status(201).json({ success: true, data: created });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message });
+  }
 });
 
-app.put('/api/projects/:id', (req: AuthenticatedRequest, res: Response) => {
-  const updated = dotnetProxy.updateProject(req.params.id, req.body, req.user);
-  if (!updated) return res.status(404).json({ success: false, message: 'Proyecto no encontrado' });
-  auditService.log({
-    action: 'UPDATE_PROJECT',
-    actionLabel: 'Modificación de Proyecto',
-    entityType: 'PROJECT',
-    entityId: updated.id,
-    description: `Parámetros comerciales y módulos actualizados para "${updated.name}" (${updated.id})`,
-    performedBy: req.user?.name || req.user?.fullName || 'Admin Principal',
-    userEmail: req.user?.email || 'admin@cuadreenv.com',
-    severity: 'INFO',
-    details: { projectId: updated.id, price: updated.price, features: updated.features }
-  });
-  res.json({ success: true, data: updated });
+app.put('/api/projects/:id', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const updated = await dotnetProxy.updateProject(req.params.id, req.body, req.user);
+    if (!updated) return res.status(404).json({ success: false, message: 'Proyecto no encontrado' });
+    auditService.log({
+      action: 'UPDATE_PROJECT',
+      actionLabel: 'Modificación de Proyecto',
+      entityType: 'PROJECT',
+      entityId: updated.id,
+      description: `Parámetros comerciales y módulos actualizados para "${updated.name}" (${updated.id})`,
+      performedBy: req.user?.name || req.user?.fullName || 'Admin Principal',
+      userEmail: req.user?.email || 'admin@cuadreenv.com',
+      severity: 'INFO',
+      details: { projectId: updated.id, price: updated.price, features: updated.features }
+    });
+    res.json({ success: true, data: updated });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message });
+  }
 });
 
-app.delete('/api/projects/:id', (req: AuthenticatedRequest, res: Response) => {
-  const deleted = dotnetProxy.deleteProject(req.params.id, req.user);
-  if (!deleted) return res.status(404).json({ success: false, message: 'Proyecto no encontrado' });
-  auditService.log({
-    action: 'DELETE_PROJECT',
-    actionLabel: 'Eliminación de Proyecto',
-    entityType: 'PROJECT',
-    entityId: String(req.params.id),
-    description: `La plataforma "${deleted.name}" (${deleted.id}) fue eliminada permanentemente del catálogo`,
-    performedBy: req.user?.name || req.user?.fullName || 'Admin Principal',
-    userEmail: req.user?.email || 'admin@cuadreenv.com',
-    severity: 'CRITICAL',
-    status: 'WARNING',
-    details: { projectId: deleted.id, name: deleted.name }
-  });
-  res.json({ success: true, data: deleted });
+app.delete('/api/projects/:id', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const deleted = await dotnetProxy.deleteProject(req.params.id, req.user);
+    if (!deleted) return res.status(404).json({ success: false, message: 'Proyecto no encontrado' });
+    auditService.log({
+      action: 'DELETE_PROJECT',
+      actionLabel: 'Eliminación de Proyecto',
+      entityType: 'PROJECT',
+      entityId: String(req.params.id),
+      description: `La plataforma "${deleted.name}" (${deleted.id}) fue eliminada permanentemente del catálogo`,
+      performedBy: req.user?.name || req.user?.fullName || 'Admin Principal',
+      userEmail: req.user?.email || 'admin@cuadreenv.com',
+      severity: 'CRITICAL',
+      status: 'WARNING',
+      details: { projectId: deleted.id, name: deleted.name }
+    });
+    res.json({ success: true, data: deleted });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// Endpoint administrativo para ejecutar corte de morosidad bajo demanda o por cron externo
+app.post('/api/admin/jobs/delinquency-check', async (_req: Request, res: Response) => {
+  try {
+    const report = await delinquencyService.runDailyCheck();
+    res.json({ success: true, message: 'Chequeo de morosidad ejecutado exitosamente.', report });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
 });
 
 // Serve frontend static build in production (Deployable monolithic container)
-const frontendDistPath = path.resolve(__dirname, '../../frontend-react/dist');
-if (fs.existsSync(frontendDistPath)) {
+const possibleFrontendPaths = [
+  path.resolve(__dirname, '../../frontend-react/dist'),
+  path.resolve(__dirname, '../frontend-react/dist'),
+  path.resolve(__dirname, './public'),
+  path.resolve(__dirname, '../public'),
+  path.resolve(process.cwd(), 'frontend-react/dist'),
+  path.resolve(process.cwd(), 'public'),
+  path.resolve(process.cwd(), 'dist/public')
+];
+const frontendDistPath = possibleFrontendPaths.find(p => fs.existsSync(p));
+
+if (frontendDistPath) {
+  logger.info({ frontendDistPath }, 'Sirviendo Frontend React SPA desde assets estáticos');
   app.use(express.static(frontendDistPath));
   app.get('*', (req: Request, res: Response, next: NextFunction) => {
-    if (req.path.startsWith('/api')) {
+    if (
+      req.path.startsWith('/api') ||
+      req.path.startsWith('/v1') ||
+      req.path.startsWith('/CompanySettings') ||
+      req.path.startsWith('/health')
+    ) {
       return next();
     }
     res.sendFile(path.join(frontendDistPath, 'index.html'));
@@ -344,15 +422,21 @@ const PORT = config.port;
 const server = app.listen(PORT, () => {
   logger.info(`🚀 Express + TypeScript API escuchando en el puerto ${PORT} [Entorno: ${config.nodeEnv}]`);
   logger.info(`📧 SuperAdmin configurado desde entorno: ${config.userManagementEmail}`);
+  // Iniciar planificador automático diario de morosidad
+  delinquencyService.startScheduler();
 });
 
 process.on('SIGTERM', () => {
   logger.info('Recibido SIGTERM, cerrando servidor ordenadamente...');
+  delinquencyService.stopScheduler();
+  dbService.close().catch(() => {});
   server.close(() => process.exit(0));
 });
 
 process.on('SIGINT', () => {
   logger.info('Recibido SIGINT, cerrando servidor ordenadamente...');
+  delinquencyService.stopScheduler();
+  dbService.close().catch(() => {});
   server.close(() => process.exit(0));
 });
 

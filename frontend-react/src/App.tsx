@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from "react";
+﻿import React, { useEffect, useState } from "react";
 import { UserProvider } from "./context/UserContext";
 import { CurrencyProvider } from "./context/CurrencyContext";
 import Sidebar from "./components/Sidebar";
 import Topbar from "./components/Topbar";
 import UsersPage from "./pages/UsersPage";
+import CompaniesPage from "./pages/CompaniesPage";
 import ProjectsPage from "./pages/ProjectsPage";
 import PaymentsPage from "./pages/PaymentsPage";
 import ReportsPage from "./pages/ReportsPage";
@@ -16,6 +17,8 @@ import SubscriptionsPage from "./pages/SubscriptionsPage";
 import RolesPermissionsPage from "./pages/RolesPermissionsPage";
 import ProjectModulesPage from "./pages/ProjectModulesPage";
 import SettingsPage from "./pages/SettingsPage";
+import UserModal from "./components/UserModal";
+import CommandPalette from "./components/CommandPalette";
 import { authService } from "./services/authService";
 
 function clearStaleSession(): boolean {
@@ -42,9 +45,26 @@ function UserManagementApp() {
   const [activeView, setActiveView] = useState<string>('users');
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [criticalError, setCriticalError] = useState<string | null>(null);
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
 
   useEffect(() => {
-    const handleCritical = (e: any) => setCriticalError(e.detail?.message || 'Error de conexión crítico.');
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
+        e.preventDefault();
+        setIsCommandPaletteOpen(prev => !prev);
+      }
+    };
+    const handleOpenEvent = () => setIsCommandPaletteOpen(true);
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('open:command-palette', handleOpenEvent);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('open:command-palette', handleOpenEvent);
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleCritical = (e: any) => setCriticalError(e.detail?.message || 'Error de conexiÃ³n crÃ­tico.');
     window.addEventListener('system:critical-error', handleCritical);
     return () => window.removeEventListener('system:critical-error', handleCritical);
   }, []);
@@ -85,7 +105,7 @@ function UserManagementApp() {
         }}
       />
       <div className="main">
-        <Topbar onLogout={() => setAuthenticated(false)} />
+        <Topbar onLogout={() => setAuthenticated(false)} onSelectView={(view: string) => setActiveView(view)} />
         {criticalError && (
           <CriticalErrorBanner
             message={criticalError}
@@ -93,6 +113,7 @@ function UserManagementApp() {
             onRetry={() => window.location.reload()}
           />
         )}
+        {activeView === 'companies' && <CompaniesPage />}
         {activeView === 'users' && <UsersPage />}
         {activeView === 'projects' && (
           <ProjectsPage
@@ -128,6 +149,15 @@ function UserManagementApp() {
         {activeView === 'audit' && <AuditLogsPage />}
         {activeView === 'settings' && <SettingsPage />}
       </div>
+      <UserModal />
+      <CommandPalette
+        isOpen={isCommandPaletteOpen}
+        onClose={() => setIsCommandPaletteOpen(false)}
+        onSelectView={(v) => {
+          setSelectedProjectId(null);
+          setActiveView(v);
+        }}
+      />
     </div>
   );
 }
@@ -141,3 +171,4 @@ export default function App() {
     </CurrencyProvider>
   );
 }
+

@@ -21,6 +21,11 @@ assert.deepEqual(toPersistedModuleCodes(['sales', 'cash-register', 'customers'])
   'cash-register',
   'customers',
 ]);
+assert.deepEqual(toPersistedModuleCodes(['categories', 'inventory', 'cashregister']), [
+  'products-settings',
+  'inventory-stock',
+  'cash-register',
+]);
 assert.deepEqual(parseStoredModules('[]'), []);
 assert.deepEqual(parseStoredModules('["*"]'), ['*']);
 

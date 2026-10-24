@@ -28,21 +28,11 @@ function getInitials(firstName, lastName, fullName) {
   return 'US';
 }
 
+import { formatFriendlyLastLogin } from '../utils/date.util';
+
 // Helper para formatear fecha de último acceso
 function formatLastLogin(dateStr) {
-  if (!dateStr) return 'Nunca';
-  const d = new Date(dateStr);
-  const now = new Date();
-  const isToday = d.toDateString() === now.toDateString();
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  const isYesterday = d.toDateString() === yesterday.toDateString();
-
-  const timeStr = d.toLocaleTimeString('es-DO', { hour: '2-digit', minute: '2-digit', hour12: true });
-
-  if (isToday) return `Hoy, ${timeStr}`;
-  if (isYesterday) return `Ayer, ${timeStr}`;
-  return d.toLocaleDateString('es-DO', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  return formatFriendlyLastLogin(dateStr);
 }
 
 // Helper para clase CSS de los badges de roles
@@ -65,7 +55,8 @@ export default function UserTable() {
     openEditModal,
     openResetPasswordModal,
     openDetailDrawer,
-    openModulesModal
+    openModulesModal,
+    openImpersonateModal
   } = useUsers();
 
   if (loading && users.length === 0) {
@@ -120,11 +111,50 @@ export default function UserTable() {
                   </div>
                 </td>
 
-                {/* Rol */}
+                {/* Rol & Tipo de Usuario */}
                 <td>
-                  <span className={getRoleBadgeClass(u.role)}>
-                    {u.role}
-                  </span>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                    <span className={getRoleBadgeClass(u.role)}>
+                      {u.role}
+                    </span>
+                    {u.canCreateEmployees === false || (u as any).CanCreateEmployees === 0 || (u as any).CanCreateEmployees === false ? (
+                      <span
+                        style={{
+                          fontSize: '0.68rem',
+                          background: '#F1F5F9',
+                          color: '#475569',
+                          padding: '1px 6px',
+                          borderRadius: '4px',
+                          fontWeight: 700,
+                          border: '1px solid #CBD5E1',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '3px'
+                        }}
+                        title="Usuario Único: No puede crear empleados"
+                      >
+                        👤 Solo
+                      </span>
+                    ) : (
+                      <span
+                        style={{
+                          fontSize: '0.68rem',
+                          background: '#ECFDF5',
+                          color: '#047857',
+                          padding: '1px 6px',
+                          borderRadius: '4px',
+                          fontWeight: 700,
+                          border: '1px solid #A7F3D0',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '3px'
+                        }}
+                        title="Empresa con Empleados: Puede crear empleados"
+                      >
+                        👥 Equipo
+                      </span>
+                    )}
+                  </div>
                 </td>
 
                 <td>
@@ -255,6 +285,18 @@ export default function UserTable() {
                           aria-label={`Ver detalles de ${u.fullName}`}
                         >
                           <IconEye size={15} />
+                        </button>
+
+                        {/* Impersonación (Login As) */}
+                        <button
+                          type="button"
+                          className="act-btn"
+                          title="Iniciar sesión como este usuario (Login As)"
+                          style={{ color: '#4338CA', background: '#EEF2FF', border: '1px solid #C7D2FE' }}
+                          onClick={() => openImpersonateModal(u)}
+                          aria-label={`Iniciar sesión como ${u.fullName}`}
+                        >
+                          <span style={{ fontSize: '12px', fontWeight: 800 }}>👤 As</span>
                         </button>
 
                         {/* Eliminar usuario */}

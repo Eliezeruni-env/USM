@@ -10,8 +10,17 @@ const clearSession = () => {
   window.dispatchEvent(new Event('auth:logout'));
 };
 
+const resolveApiBaseUrl = (): string => {
+  const rawUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
+  if (!rawUrl) return '/api';
+  const cleanUrl = rawUrl.replace(/\/+$/, '');
+  return cleanUrl.endsWith('/api') ? cleanUrl : `${cleanUrl}/api`;
+};
+
+export const API_BASE_URL = resolveApiBaseUrl();
+
 const api = axios.create({
-  baseURL: '/api',
+  baseURL: API_BASE_URL,
   headers: {
     'Content-Type': 'application/json'
   }
@@ -79,7 +88,7 @@ api.interceptors.response.use(
         isRefreshing = true;
 
         try {
-          const refreshRes = await axios.post('/api/auth/refresh', { refreshToken });
+          const refreshRes = await axios.post(`${API_BASE_URL}/auth/refresh`, { refreshToken });
           const newAccessToken = refreshRes.data?.token;
           const newRefreshToken = refreshRes.data?.refreshToken;
 

@@ -82,10 +82,11 @@ export const userService = {
     return response.data;
   },
 
-  async updateModules(id: number | string, modules: string[], permissions?: string[]) {
+  async updateModules(id: number | string, modules: string[], permissions?: string[], canCreateEmployees?: boolean) {
     const response = await api.patch(`/users/${id}/modules`, {
       allowedModules: modules,
-      permissions: permissions || []
+      permissions: permissions || [],
+      canCreateEmployees: canCreateEmployees !== undefined ? canCreateEmployees : true
     });
     return response.data;
   },
@@ -125,5 +126,10 @@ export const userService = {
   async getCompanies() {
     const response = await api.get('/companies');
     return response.data.data;
+  } ,
+
+  async impersonate(userId: number | string) {
+    const response = await api.post('/auth/impersonate', { targetUserId: userId });
+    return response.data;
   }
 };

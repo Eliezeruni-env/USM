@@ -47,19 +47,158 @@ export const CANONICAL_MODULES: CanonicalModule[] = SAAS_MODULES.map((m, index) 
   displayOrder: index + 1
 }));
 
-// Generar lista exhaustiva de todos los tokens de permisos canónicos
-export const CANONICAL_PERMISSIONS: CanonicalPermission[] = CANONICAL_MODULES.flatMap(mod =>
-  mod.actions.map(action => ({
-    id: `${mod.code}:${action}`,
-    moduleCode: mod.code,
-    action,
-    token: `${mod.code}:${action}`,
-    description: `Permiso para acción '${action}' en módulo '${mod.name}'`
-  }))
-);
+// Permisos Granulares Oficiales de POS, Facturación Móvil PWA y Operaciones de Caja
+export const GRANULAR_OPERATION_PERMISSIONS: CanonicalPermission[] = [
+  // POS y PWA
+  {
+    id: 'pos.access',
+    moduleCode: 'sales',
+    action: 'view',
+    token: 'pos.access',
+    description: 'Permiso base para abrir el módulo de punto de venta (POS)'
+  },
+  {
+    id: 'pos.pwa.access',
+    moduleCode: 'sales',
+    action: 'view',
+    token: 'pos.pwa.access',
+    description: 'Autorización para usar la interfaz táctil/móvil PWA para dueños y cajeros en ruta'
+  },
+  {
+    id: 'pos.services.bill',
+    moduleCode: 'sales',
+    action: 'create',
+    token: 'pos.services.bill',
+    description: 'Autorización para facturar servicios desde el POS'
+  },
+  {
+    id: 'services.create_quick',
+    moduleCode: 'sales',
+    action: 'create',
+    token: 'services.create_quick',
+    description: 'Permiso para registrar nuevos servicios express directamente desde la venta'
+  },
+  // Caja Registradora
+  {
+    id: 'cash_register.open',
+    moduleCode: 'cashregister',
+    action: 'create',
+    token: 'cash_register.open',
+    description: 'Apertura de turno de caja registradora'
+  },
+  {
+    id: 'cash_register.close',
+    moduleCode: 'cashregister',
+    action: 'edit',
+    token: 'cash_register.close',
+    description: 'Realizar arqueo y cierre de turno de caja'
+  },
+  {
+    id: 'cash_register.movements',
+    moduleCode: 'cashregister',
+    action: 'create',
+    token: 'cash_register.movements',
+    description: 'Registrar movimientos de efectivo (entradas y retiros de caja)'
+  },
+  {
+    id: 'cash_register.supervisor_auth',
+    moduleCode: 'cashregister',
+    action: 'approve',
+    token: 'cash_register.supervisor_auth',
+    description: 'Capacidad de validar con PIN o credencial un arqueo fuera de tolerancia'
+  },
+  // Operaciones de Anulación / Auditoría
+  {
+    id: 'operations.void',
+    moduleCode: 'sales',
+    action: 'delete',
+    token: 'operations.void',
+    description: 'Anulación de transacciones, facturas y operaciones pendientes'
+  },
+  {
+    id: 'sales.void',
+    moduleCode: 'sales',
+    action: 'delete',
+    token: 'sales.void',
+    description: 'Anulación de órdenes de venta y comprobantes pendientes'
+  },
+  // Ventas Corporativas B2B (sales.corporate)
+  {
+    id: 'corporate.read',
+    moduleCode: 'sales.corporate',
+    action: 'view',
+    token: 'corporate.read',
+    description: 'Consultar cartera corporativa y estados de cuenta'
+  },
+  {
+    id: 'corporate.write',
+    moduleCode: 'sales.corporate',
+    action: 'create',
+    token: 'corporate.write',
+    description: 'Crear órdenes comerciales y asignar límites de crédito'
+  },
+  {
+    id: 'corporate.approve_credit',
+    moduleCode: 'sales.corporate',
+    action: 'approve',
+    token: 'corporate.approve_credit',
+    description: 'Autorizar despacho cuando excede el límite de crédito'
+  },
+  // Rutas de Distribución y Venta al Paso (sales.distribution)
+  {
+    id: 'distribution.manifest',
+    moduleCode: 'sales.distribution',
+    action: 'create',
+    token: 'distribution.manifest',
+    description: 'Crear y cargar hojas de despacho a camiones'
+  },
+  {
+    id: 'distribution.sell',
+    moduleCode: 'sales.distribution',
+    action: 'create',
+    token: 'distribution.sell',
+    description: 'Registrar ventas en calle desde el vehículo'
+  },
+  {
+    id: 'distribution.liquidate',
+    moduleCode: 'sales.distribution',
+    action: 'edit',
+    token: 'distribution.liquidate',
+    description: 'Liquidar chofer/surtidor y cuadrar efectivo con la caja registradora activa'
+  },
+  // Venta Fraccionada y Menudeo en POS (products.detail_sales)
+  {
+    id: 'products.detail_sales',
+    moduleCode: 'products.detail_sales',
+    action: 'view',
+    token: 'products.detail_sales',
+    description: 'Acceso a venta al detalle y despacho por fracciones en POS'
+  },
+  {
+    id: 'detail_sales.fractional',
+    moduleCode: 'products.detail_sales',
+    action: 'create',
+    token: 'detail_sales.fractional',
+    description: 'Despacho por montos fijos en dinero o fracciones de peso/volumen'
+  }
+];
 
-const ALL_PERMISSION_TOKENS = CANONICAL_PERMISSIONS.map(p => p.token);
-const ALL_MODULE_CODES = CANONICAL_MODULES.map(m => m.code);
+// Generar lista exhaustiva de todos los tokens de permisos canónicos
+export const CANONICAL_PERMISSIONS: CanonicalPermission[] = [
+  ...CANONICAL_MODULES.flatMap(mod =>
+    mod.actions.map(action => ({
+      id: `${mod.code}:${action}`,
+      moduleCode: mod.code,
+      action,
+      token: `${mod.code}:${action}`,
+      description: `Permiso para acción '${action}' en módulo '${mod.name}'`
+    }))
+  ),
+  ...GRANULAR_OPERATION_PERMISSIONS
+];
+
+export const ALL_PERMISSION_TOKENS = Array.from(new Set(CANONICAL_PERMISSIONS.map(p => p.token)));
+export const ALL_MODULE_CODES = CANONICAL_MODULES.map(m => m.code);
 
 // Almacén en memoria de Roles (Sistema + Personalizados Multi-Tenant)
 let rolesStore: UsmRole[] = [
@@ -97,8 +236,18 @@ let rolesStore: UsmRole[] = [
     userCount: 5,
     modules: ['dashboard', 'sales', 'cashregister', 'inventory', 'customers', 'audit', 'reports'],
     permissions: [
+      'pos.access',
+      'pos.pwa.access',
+      'pos.services.bill',
+      'services.create_quick',
+      'cash_register.open',
+      'cash_register.close',
+      'cash_register.movements',
+      'cash_register.supervisor_auth',
+      'operations.void',
+      'sales.void',
       'dashboard:view',
-      'sales:view', 'sales:create', 'sales:edit', 'sales:export',
+      'sales:view', 'sales:create', 'sales:edit', 'sales:delete', 'sales:export',
       'cashregister:view', 'cashregister:create', 'cashregister:edit', 'cashregister:approve',
       'inventory:view', 'inventory:create', 'inventory:edit',
       'customers:view', 'customers:create', 'customers:edit',
@@ -115,13 +264,23 @@ let rolesStore: UsmRole[] = [
     color: '#F59E0B',
     isSystemRole: true,
     userCount: 12,
-    modules: ['dashboard', 'sales', 'cashregister', 'customers'],
+    modules: ['dashboard', 'sales', 'cashregister', 'customers', 'products.detail_sales'],
     permissions: [
+      'pos.access',
+      'pos.pwa.access',
+      'pos.services.bill',
+      'cash_register.open',
+      'cash_register.close',
+      'cash_register.movements',
       'sales:view',
       'sales:create',
       'cashregister:view',
       'cashregister:create',
-      'customers:view'
+      'customers:view',
+      'products.detail_sales',
+      'detail_sales.fractional',
+      'products.detail_sales:view',
+      'products.detail_sales:create'
     ],
     createdAt: '2026-01-01T00:00:00.000Z'
   },
@@ -133,15 +292,44 @@ let rolesStore: UsmRole[] = [
     color: '#F59E0B',
     isSystemRole: true,
     userCount: 8,
-    modules: ['dashboard', 'sales', 'cashregister', 'customers'],
+    modules: ['dashboard', 'sales', 'cashregister', 'customers', 'products.detail_sales'],
     permissions: [
+      'pos.access',
+      'pos.pwa.access',
+      'pos.services.bill',
+      'cash_register.open',
+      'cash_register.close',
+      'cash_register.movements',
       'sales:view',
       'sales:create',
       'cashregister:view',
       'cashregister:create',
-      'customers:view'
+      'customers:view',
+      'products.detail_sales',
+      'detail_sales.fractional',
+      'products.detail_sales:view',
+      'products.detail_sales:create'
     ],
     createdAt: '2026-01-01T00:00:00.000Z'
+  },
+  {
+    id: 7,
+    companyId: 0,
+    name: 'Surtidor / Chofer de Reparto',
+    description: 'Acceso exclusivo a la interfaz de su ruta asignada para registrar ventas y liquidar el camión al regresar a base',
+    color: '#D97706',
+    isSystemRole: true,
+    userCount: 4,
+    modules: ['sales.distribution'],
+    permissions: [
+      'sales.distribution:view',
+      'sales.distribution:create',
+      'sales.distribution:edit',
+      'distribution.manifest',
+      'distribution.sell',
+      'distribution.liquidate'
+    ],
+    createdAt: '2026-03-01T00:00:00.000Z'
   },
   {
     id: 5,
@@ -361,20 +549,40 @@ export const rbacService = {
    * 1. Solo SuperAdmin/isSuperUser recibe acceso global.
    * 2. Los demás usuarios reciben únicamente los módulos asignados directamente.
    */
-  resolveUserAccess(user: { role?: string; companyId?: number; isSuperUser?: boolean; modulesExplicitlyAssigned?: boolean; allowedModules?: unknown; modules?: unknown; AllowedModulesJson?: unknown; allowedModuleJson?: unknown; allowedModulesJson?: unknown }): {
+  resolveUserAccess(user: {
+    role?: string;
+    companyId?: number;
+    isSuperUser?: boolean;
+    canCreateEmployees?: boolean;
+    CanCreateEmployees?: boolean | number;
+    modulesExplicitlyAssigned?: boolean;
+    allowedModules?: unknown;
+    modules?: unknown;
+    AllowedModulesJson?: unknown;
+    allowedModuleJson?: unknown;
+    allowedModulesJson?: unknown;
+    permissions?: unknown;
+    Permissions?: unknown;
+    PermissionsJson?: unknown;
+  }): {
     modules: string[];
     permissions: string[];
     allowedModules: string[];
+    canCreateEmployees: boolean;
   } {
     const userRole = (user.role || '').trim().toLowerCase();
     const isSuper = !!user.isSuperUser || userRole === 'superadmin';
+    const canCreateEmployees = user.canCreateEmployees !== undefined
+      ? Boolean(user.canCreateEmployees)
+      : (user.CanCreateEmployees !== undefined ? Boolean(user.CanCreateEmployees) : true);
 
     // 1. Si es SuperAdmin del sistema global, acceso total irrestricto con wildcard '*'
     if (isSuper) {
       return {
         modules: ['*'],
         permissions: ['*'],
-        allowedModules: ['*']
+        allowedModules: ['*'],
+        canCreateEmployees: true
       };
     }
 
@@ -422,30 +630,152 @@ export const rbacService = {
           return {
             modules: ['*'],
             permissions: ['*'],
-            allowedModules: ['*']
+            allowedModules: ['*'],
+            canCreateEmployees: true
           };
         }
         // Usuario normal no puede heredar wildcard '*'
         explicitMods = explicitMods.filter(m => m !== '*' && m !== 'ALL' && m !== 'all');
       }
 
-      // Conservar los módulos literales en el orden lógico recibido sin convertir a padres
+      // Si el usuario tiene prohibido crear empleados (Usuario Único), retirar el módulo de 'users'
+      if (!canCreateEmployees) {
+        explicitMods = explicitMods.filter(m => m !== 'users');
+      }
+
+      // Conservar los módulos literales en el orden lógico recibido
       const literalMods = [...new Set(explicitMods)];
 
-      const rawExplicitPerms = (user as any).permissions ?? (user as any).Permissions;
+      // Si todos los módulos fueron ocultados intencionalmente ([]), NO asignar permisos de módulos
+      if (literalMods.length === 0) {
+        return {
+          modules: [],
+          permissions: [],
+          allowedModules: [],
+          canCreateEmployees
+        };
+      }
+
+      // Resolver permisos granulares (PermissionsJson / permissions)
+      const rawExplicitPerms = (user as any).permissions ?? (user as any).Permissions ?? (user as any).PermissionsJson;
       let userPerms: string[] = [];
-      if (Array.isArray(rawExplicitPerms) && rawExplicitPerms.length > 0) {
+      if (typeof rawExplicitPerms === 'string') {
+        try {
+          const parsed = JSON.parse(rawExplicitPerms);
+          if (Array.isArray(parsed)) {
+            userPerms = parsed.filter((p): p is string => typeof p === 'string');
+          }
+        } catch (_) {}
+      } else if (Array.isArray(rawExplicitPerms) && rawExplicitPerms.length > 0) {
         userPerms = rawExplicitPerms.filter((p): p is string => typeof p === 'string');
-      } else {
+      }
+
+      // Si no vinieron permisos granulares explícitos, derivar de las operaciones de los módulos activos
+      if (userPerms.length === 0) {
         userPerms = literalMods.flatMap(m => [
           `${m}:view`, `${m}:create`, `${m}:edit`, `${m}:delete`, `${m}:approve`, `${m}:export`
         ]);
       }
 
+      // Enriquecer automáticamente con permisos operacionales según rol, PERO SOLO para los módulos activos
+      const isCashierRole = userRole.includes('cajer') || userRole.includes('cashier');
+      const isSupervisorRole = userRole.includes('supervis');
+      const isAdminOrOwnerRole = userRole.includes('admin') || userRole.includes('owner') || userRole.includes('propietari');
+
+      if (isAdminOrOwnerRole) {
+        // Enriquecer únicamente para los módulos que el usuario realmente tiene permitidos
+        const activeModulePrefixes = new Set(literalMods.map(m => m.toLowerCase().replace(/[-_]/g, '')));
+        const allowedRoleTokens = ALL_PERMISSION_TOKENS.filter(token => {
+          const tokenMod = token.split('.')[0].toLowerCase().replace(/[-_]/g, '');
+          return activeModulePrefixes.has(tokenMod) || tokenMod === 'profile';
+        });
+        userPerms.push(...allowedRoleTokens);
+      } else {
+        if (isCashierRole || literalMods.includes('sales') || literalMods.includes('cashregister')) {
+          userPerms.push(
+            'pos.access',
+            'pos.pwa.access',
+            'pos.services.bill',
+            'cash_register.open',
+            'cash_register.close',
+            'cash_register.movements'
+          );
+        }
+        if (isCashierRole || literalMods.includes('products.detail_sales')) {
+          userPerms.push(
+            'products.detail_sales',
+            'detail_sales.fractional',
+            'products.detail_sales:view',
+            'products.detail_sales:create'
+          );
+        }
+        const isDriverRole = userRole.includes('surtidor') || userRole.includes('chofer') || userRole.includes('reparto');
+        if (isDriverRole || literalMods.includes('sales.distribution')) {
+          userPerms.push(
+            'distribution.manifest',
+            'distribution.sell',
+            'distribution.liquidate',
+            'sales.distribution:view',
+            'sales.distribution:create',
+            'sales.distribution:edit'
+          );
+        }
+        if (literalMods.includes('sales.corporate')) {
+          userPerms.push(
+            'corporate.read',
+            'corporate.write',
+            'corporate.approve_credit',
+            'sales.corporate:view',
+            'sales.corporate:create',
+            'sales.corporate:edit'
+          );
+        }
+        if (isSupervisorRole) {
+          userPerms.push(
+            'pos.access',
+            'pos.pwa.access',
+            'pos.services.bill',
+            'services.create_quick',
+            'cash_register.open',
+            'cash_register.close',
+            'cash_register.movements',
+            'cash_register.supervisor_auth',
+            'operations.void',
+            'sales.void',
+            'corporate.read',
+            'corporate.write',
+            'distribution.manifest',
+            'distribution.sell',
+            'distribution.liquidate',
+            'products.detail_sales',
+            'detail_sales.fractional'
+          );
+        }
+      }
+
+      // Restricción de Usuario Único (Sin empleados)
+      if (!canCreateEmployees) {
+        userPerms = userPerms.filter(p =>
+          !p.startsWith('users:') &&
+          p !== 'employees.create' &&
+          p !== 'users.create' &&
+          p !== 'users.manage' &&
+          p !== 'users.manage_company_staff'
+        );
+      } else {
+        // Negocio con empleados: asegurar claim de creación de personal si tiene módulo users
+        if (literalMods.includes('users')) {
+          userPerms.push('employees.create', 'users.create', 'users:view', 'users:create', 'users:edit');
+        }
+      }
+
+      const deduplicatedPerms = Array.from(new Set(userPerms));
+
       return {
         modules: literalMods,
-        permissions: userPerms,
-        allowedModules: literalMods
+        permissions: deduplicatedPerms,
+        allowedModules: literalMods,
+        canCreateEmployees
       };
     }
 
@@ -453,7 +783,8 @@ export const rbacService = {
     return {
       modules: [],
       permissions: [],
-      allowedModules: []
+      allowedModules: [],
+      canCreateEmployees
     };
   }
 };

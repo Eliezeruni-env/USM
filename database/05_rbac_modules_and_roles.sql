@@ -21,6 +21,27 @@ BEGIN
 END;
 GO
 
+-- 2. Compatibilidad si la tabla Permissions ya existía con esquema heredado (Module en vez de ModuleCode)
+IF EXISTS (SELECT * FROM sys.tables WHERE name = 'Permissions' AND schema_id = SCHEMA_ID('dbo'))
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Permissions') AND name = 'ModuleCode')
+        ALTER TABLE dbo.Permissions ADD ModuleCode AS [Module];
+    IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Permissions') AND name = 'PermissionToken')
+        ALTER TABLE dbo.Permissions ADD PermissionToken AS ([Module] + '.' + [Action]);
+
+    IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Permissions') AND name = 'CreationDate' AND default_object_id = 0)
+        ALTER TABLE dbo.Permissions ADD CONSTRAINT DF_Permissions_CreationDate DEFAULT SYSUTCDATETIME() FOR CreationDate;
+    IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Permissions') AND name = 'Active' AND default_object_id = 0)
+        ALTER TABLE dbo.Permissions ADD CONSTRAINT DF_Permissions_Active DEFAULT 1 FOR Active;
+    IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Permissions') AND name = 'IsDeleted' AND default_object_id = 0)
+        ALTER TABLE dbo.Permissions ADD CONSTRAINT DF_Permissions_IsDeleted DEFAULT 0 FOR IsDeleted;
+    IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Permissions') AND name = 'CreateBy' AND default_object_id = 0)
+        ALTER TABLE dbo.Permissions ADD CONSTRAINT DF_Permissions_CreateBy DEFAULT 'system' FOR CreateBy;
+    IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Permissions') AND name = 'ModifiedBy' AND default_object_id = 0)
+        ALTER TABLE dbo.Permissions ADD CONSTRAINT DF_Permissions_ModifiedBy DEFAULT 'system' FOR ModifiedBy;
+END;
+GO
+
 -- 2. Catálogo de Permisos Granulares (Acción por Módulo)
 IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'Permissions' AND schema_id = SCHEMA_ID('dbo'))
 BEGIN
@@ -54,6 +75,24 @@ BEGIN
     );
 
     CREATE NONCLUSTERED INDEX IX_Roles_CompanyId ON dbo.Roles(CompanyId) INCLUDE (Name, IsSystemRole);
+END;
+ELSE
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Roles') AND name = 'Color')
+        ALTER TABLE dbo.Roles ADD Color NVARCHAR(30) NOT NULL CONSTRAINT DF_Roles_Color DEFAULT '#4B3FDE';
+
+    IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Roles') AND name = 'CreatedAt' AND default_object_id = 0)
+        ALTER TABLE dbo.Roles ADD CONSTRAINT DF_Roles_CreatedAt DEFAULT SYSUTCDATETIME() FOR CreatedAt;
+    IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Roles') AND name = 'CreationDate' AND default_object_id = 0)
+        ALTER TABLE dbo.Roles ADD CONSTRAINT DF_Roles_CreationDate DEFAULT SYSUTCDATETIME() FOR CreationDate;
+    IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Roles') AND name = 'Active' AND default_object_id = 0)
+        ALTER TABLE dbo.Roles ADD CONSTRAINT DF_Roles_Active DEFAULT 1 FOR Active;
+    IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Roles') AND name = 'IsDeleted' AND default_object_id = 0)
+        ALTER TABLE dbo.Roles ADD CONSTRAINT DF_Roles_IsDeleted DEFAULT 0 FOR IsDeleted;
+    IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Roles') AND name = 'CreateBy' AND default_object_id = 0)
+        ALTER TABLE dbo.Roles ADD CONSTRAINT DF_Roles_CreateBy DEFAULT 'system' FOR CreateBy;
+    IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Roles') AND name = 'ModifiedBy' AND default_object_id = 0)
+        ALTER TABLE dbo.Roles ADD CONSTRAINT DF_Roles_ModifiedBy DEFAULT 'system' FOR ModifiedBy;
 END;
 GO
 
@@ -167,12 +206,12 @@ INSERT INTO @PermsTable (ModuleCode, Action, Description) VALUES
 
 MERGE dbo.Permissions AS target
 USING @PermsTable AS source
-ON target.ModuleCode = source.ModuleCode AND target.Action = source.Action
+ON target.Module = source.ModuleCode AND target.Action = source.Action
 WHEN MATCHED THEN
     UPDATE SET target.Description = source.Description
 WHEN NOT MATCHED THEN
-    INSERT (ModuleCode, Action, Description)
-    VALUES (source.ModuleCode, source.Action, source.Description);
+    INSERT (Module, Action, Description, CreationDate, Active, IsDeleted, CreateBy, ModifiedBy)
+    VALUES (source.ModuleCode, source.Action, source.Description, SYSUTCDATETIME(), 1, 0, 'system', 'system');
 GO
 
 -- ============================================================================
@@ -181,33 +220,33 @@ GO
 
 -- Rol 1: SuperAdmin (Acceso Global a todo)
 IF NOT EXISTS (SELECT 1 FROM dbo.Roles WHERE CompanyId = 0 AND Name = 'SuperAdmin')
-    INSERT INTO dbo.Roles (CompanyId, Name, Description, Color, IsSystemRole)
-    VALUES (0, 'SuperAdmin', N'Control total del ecosistema SaaS y todos los tenants', '#4B3FDE', 1);
+    INSERT INTO dbo.Roles (CompanyId, Name, Description, Color, IsSystemRole, CreatedAt, CreationDate, Active, IsDeleted, CreateBy, ModifiedBy)
+    VALUES (0, 'SuperAdmin', N'Control total del ecosistema SaaS y todos los tenants', '#4B3FDE', 1, SYSUTCDATETIME(), SYSUTCDATETIME(), 1, 0, 'system', 'system');
 
 -- Rol 2: Admin (Administrador de Tenant)
 IF NOT EXISTS (SELECT 1 FROM dbo.Roles WHERE CompanyId = 0 AND Name = 'Admin')
-    INSERT INTO dbo.Roles (CompanyId, Name, Description, Color, IsSystemRole)
-    VALUES (0, 'Admin', N'Administrador completo de empresa con acceso a todos los módulos', '#4B3FDE', 1);
+    INSERT INTO dbo.Roles (CompanyId, Name, Description, Color, IsSystemRole, CreatedAt, CreationDate, Active, IsDeleted, CreateBy, ModifiedBy)
+    VALUES (0, 'Admin', N'Administrador completo de empresa con acceso a todos los módulos', '#4B3FDE', 1, SYSUTCDATETIME(), SYSUTCDATETIME(), 1, 0, 'system', 'system');
 
 -- Rol 3: Supervisor
 IF NOT EXISTS (SELECT 1 FROM dbo.Roles WHERE CompanyId = 0 AND Name = 'Supervisor')
-    INSERT INTO dbo.Roles (CompanyId, Name, Description, Color, IsSystemRole)
-    VALUES (0, 'Supervisor', N'Supervisión operativa, caja, auditoría e inventario', '#10B981', 1);
+    INSERT INTO dbo.Roles (CompanyId, Name, Description, Color, IsSystemRole, CreatedAt, CreationDate, Active, IsDeleted, CreateBy, ModifiedBy)
+    VALUES (0, 'Supervisor', N'Supervisión operativa, caja, auditoría e inventario', '#10B981', 1, SYSUTCDATETIME(), SYSUTCDATETIME(), 1, 0, 'system', 'system');
 
 -- Rol 4: Cajero
 IF NOT EXISTS (SELECT 1 FROM dbo.Roles WHERE CompanyId = 0 AND Name = 'Cajero')
-    INSERT INTO dbo.Roles (CompanyId, Name, Description, Color, IsSystemRole)
-    VALUES (0, 'Cajero', N'Operación de mostrador, ventas y caja registradora', '#F59E0B', 1);
+    INSERT INTO dbo.Roles (CompanyId, Name, Description, Color, IsSystemRole, CreatedAt, CreationDate, Active, IsDeleted, CreateBy, ModifiedBy)
+    VALUES (0, 'Cajero', N'Operación de mostrador, ventas y caja registradora', '#F59E0B', 1, SYSUTCDATETIME(), SYSUTCDATETIME(), 1, 0, 'system', 'system');
 
 -- Rol 5: Vendedor
 IF NOT EXISTS (SELECT 1 FROM dbo.Roles WHERE CompanyId = 0 AND Name = 'Vendedor')
-    INSERT INTO dbo.Roles (CompanyId, Name, Description, Color, IsSystemRole)
-    VALUES (0, 'Vendedor', N'Ventas, cotizaciones, consulta de inventario y clientes', '#0EA5E9', 1);
+    INSERT INTO dbo.Roles (CompanyId, Name, Description, Color, IsSystemRole, CreatedAt, CreationDate, Active, IsDeleted, CreateBy, ModifiedBy)
+    VALUES (0, 'Vendedor', N'Ventas, cotizaciones, consulta de inventario y clientes', '#0EA5E9', 1, SYSUTCDATETIME(), SYSUTCDATETIME(), 1, 0, 'system', 'system');
 
 -- Rol de Ejemplo Personalizado por Tenant: Cajero Turno Noche
 IF NOT EXISTS (SELECT 1 FROM dbo.Roles WHERE CompanyId = 1 AND Name = 'Cajero Turno Noche')
-    INSERT INTO dbo.Roles (CompanyId, Name, Description, Color, IsSystemRole)
-    VALUES (1, 'Cajero Turno Noche', N'Rol personalizado para turnos nocturnos con ventas, caja y clientes', '#EC4899', 0);
+    INSERT INTO dbo.Roles (CompanyId, Name, Description, Color, IsSystemRole, CreatedAt, CreationDate, Active, IsDeleted, CreateBy, ModifiedBy)
+    VALUES (1, 'Cajero Turno Noche', N'Rol personalizado para turnos nocturnos con ventas, caja y clientes', '#EC4899', 0, SYSUTCDATETIME(), SYSUTCDATETIME(), 1, 0, 'system', 'system');
 
 -- Asignar Permisos a Admin y SuperAdmin (Todos los permisos)
 DECLARE @AdminRoleId INT = (SELECT Id FROM dbo.Roles WHERE CompanyId = 0 AND Name = 'Admin');

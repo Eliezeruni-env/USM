@@ -44,6 +44,13 @@ export interface PasswordResetEmailParams {
   temporaryPassword: string;
 }
 
+export interface PasswordResetLinkEmailParams {
+  to: string;
+  fullName: string;
+  resetUrl: string;
+  expiresInMinutes?: number;
+}
+
 export interface InvoiceEmailParams {
   to: string;
   fullName: string;
@@ -167,6 +174,60 @@ export const emailService = {
       return { success: true, delivered: true };
     } catch (err: any) {
       logger.error({ err: err.message }, '[Email Reset Error] Error al enviar reseteo');
+      return { success: false, error: err.message };
+    }
+  },
+
+  async sendPasswordResetLink({ to, fullName, resetUrl, expiresInMinutes = 15 }: PasswordResetLinkEmailParams) {
+    logger.info({ to, fullName }, `[EMAIL] Enviando enlace de recuperación de contraseña (15 min) a ${to}`);
+
+    if (!transporter) {
+      return { success: true, simulated: true, resetUrl };
+    }
+
+    try {
+      const html = `
+        <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 12px; border: 1px solid #E2E8F0; overflow: hidden; box-shadow: 0 4px 14px rgba(0,0,0,0.06);">
+          <div style="background: #14131F; padding: 26px 24px; text-align: center;">
+            <h1 style="color: #ffffff; margin: 0; font-size: 22px; letter-spacing: -0.5px;">CuadreEnv USM</h1>
+            <p style="color: #94A3B8; margin: 4px 0 0; font-size: 13px;">Seguridad & Control de Acceso</p>
+          </div>
+          <div style="padding: 32px 28px;">
+            <h2 style="color: #0F172A; font-size: 18px; margin-top: 0;">Recuperación de Contraseña</h2>
+            <p style="color: #475569; font-size: 14.5px; line-height: 1.6;">
+              Hola, <strong>${fullName}</strong>. Hemos recibido una solicitud para restablecer la contraseña de tu cuenta en la plataforma CuadreEnv.
+            </p>
+            <div style="text-align: center; margin: 28px 0;">
+              <a href="${resetUrl}" style="background: #4B3FDE; color: #ffffff; text-decoration: none; padding: 13px 28px; border-radius: 8px; font-weight: 600; font-size: 15px; display: inline-block; box-shadow: 0 2px 8px rgba(75, 63, 222, 0.35);">
+                Restablecer mi Contraseña
+              </a>
+            </div>
+            <div style="background: #FEF3C7; border: 1px solid #FCD34D; border-radius: 8px; padding: 14px 16px; margin-bottom: 22px;">
+              <p style="color: #92400E; margin: 0; font-size: 13px; font-weight: 500;">
+                ⚠️ <strong>Aviso de seguridad:</strong> Este enlace expirará en <strong>${expiresInMinutes} minutos</strong> por protección de tu cuenta.
+              </p>
+            </div>
+            <p style="color: #64748B; font-size: 13px; line-height: 1.5;">
+              Si el botón anterior no funciona, copia y pega el siguiente enlace en tu navegador web:<br/>
+              <a href="${resetUrl}" style="color: #4B3FDE; word-break: break-all; font-size: 12px;">${resetUrl}</a>
+            </p>
+            <hr style="border: 0; border-top: 1px solid #E2E8F0; margin: 24px 0;" />
+            <p style="color: #94A3B8; font-size: 12px; margin: 0;">
+              Si tú no solicitaste este cambio, puedes ignorar este correo; tu contraseña actual se mantendrá segura y sin modificaciones.
+            </p>
+          </div>
+        </div>
+      `;
+
+      await transporter.sendMail({
+        from: `"Seguridad CuadreEnv" <${EMAIL_USER}>`,
+        to,
+        subject: 'Recuperación de contraseña — CuadreEnv',
+        html,
+      });
+      return { success: true, delivered: true };
+    } catch (err: any) {
+      logger.error({ err: err.message }, '[Email Reset Link Error] Error al enviar enlace');
       return { success: false, error: err.message };
     }
   },

@@ -47,10 +47,14 @@ export function parseRequestedModules(value: unknown): string[] {
   }
 
   const canonicalCodes = new Set([
-    'dashboard', 'sales', 'cashregister', 'billing', 'receivables', 'customers',
-    'inventory', 'purchases', 'reports', 'audit', 'company', 'administration', 'admin',
-    'purchases-receipts', 'inventory-entries', 'receipts', 'entries',
-    'users', 'admin-roles', 'admin-roles-matrix', 'company-settings', 'admin-approvals', 'profile'
+    'dashboard', 'sales', 'cashregister', 'cash-register', 'billing', 'receivables', 'customers',
+    'inventory', 'inventory-stock', 'purchases', 'reports', 'audit', 'company', 'administration', 'admin',
+    'purchases-receipts', 'inventory-entries', 'receipts', 'entries', 'categories', 'category', 'products-settings',
+    'users', 'admin-roles', 'admin-roles-matrix', 'company-settings', 'admin-approvals', 'profile',
+    'fraud-guardian', 'credit-notes', 'billing-reports-dgii', 'mobile-pos', 'services', 'payments',
+    'sales.corporate', 'sales.distribution', 'products.detail_sales',
+    'sales-corporate', 'sales-distribution', 'products-detail-sales',
+    'corporate', 'distribution', 'detail-sales', 'detail_sales'
   ]);
   const unknownModules = modules.filter((module) => {
     const lower = module.toLowerCase();
@@ -99,7 +103,21 @@ export function toPersistedModuleCodes(modules: string[]): string[] {
 
   for (const id of modules) {
     const trimmed = id.trim();
-    if (trimmed) {
+    if (!trimmed) continue;
+    const lower = trimmed.toLowerCase();
+    if (lower === 'categories' || lower === 'category') {
+      persisted.push('products-settings');
+    } else if (lower === 'inventory') {
+      persisted.push('inventory-stock');
+    } else if (lower === 'cashregister') {
+      persisted.push('cash-register');
+    } else if (lower === 'sales-corporate' || lower === 'corporate') {
+      persisted.push('sales.corporate');
+    } else if (lower === 'sales-distribution' || lower === 'distribution') {
+      persisted.push('sales.distribution');
+    } else if (lower === 'products-detail-sales' || lower === 'detail-sales' || lower === 'detail_sales') {
+      persisted.push('products.detail_sales');
+    } else {
       persisted.push(trimmed);
     }
   }

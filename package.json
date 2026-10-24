@@ -2,9 +2,17 @@
     "name": "cuadreenv-usm",
     "private": true,
     "scripts": {
-        "start": "concurrently --kill-others-on-fail --names \"BACKEND,FRONTEND\" --prefix-colors \"cyan,green\" \"npm --prefix express-api run dev\" \"npm --prefix frontend-react run dev\"",
+        "start": "node express-api/dist/server.js",
+        "start:backend": "npm --prefix express-api start",
+        "start:frontend": "npm --prefix frontend-react preview",
         "dev": "concurrently --kill-others-on-fail --names \"BACKEND,FRONTEND\" --prefix-colors \"cyan,green\" \"npm --prefix express-api run dev\" \"npm --prefix frontend-react run dev\"",
-        "build": "npm --prefix express-api run build && npm --prefix frontend-react run build"
+        "dev:backend": "npm --prefix express-api run dev",
+        "dev:frontend": "npm --prefix frontend-react run dev",
+        "build": "npm --prefix express-api run build && npm --prefix frontend-react run build",
+        "build:backend": "npm --prefix express-api run build",
+        "build:frontend": "npm --prefix frontend-react run build",
+        "test": "npm --prefix express-api run test:alignment",
+        "db:deploy": "npm --prefix express-api run db:deploy"
     },
     "devDependencies": {
         "concurrently": "^9.1.2"

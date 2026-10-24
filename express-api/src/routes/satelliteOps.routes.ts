@@ -6,8 +6,24 @@
 import { Router, Request, Response } from 'express';
 import { auditService } from '../services/audit.service';
 import { AuthenticatedRequest } from '../types';
+import { dbService } from '../services/db.service';
+import { sessionService } from '../services/session.service';
+import jwt from 'jsonwebtoken';
+import { JWT_SECRET } from '../middleware/auth';
 
 const router = Router();
+
+function extractAuthUser(req: Request): any {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    try {
+      const token = authHeader.split(' ')[1];
+      const decoded: any = jwt.verify(token, JWT_SECRET);
+      return decoded;
+    } catch (_) {}
+  }
+  return (req as any).user || null;
+}
 
 // ----------------------------------------------------------------------------
 // 1. ManageRequest (Solicitudes de Auditoría de Almacén e Inventario)
@@ -376,6 +392,687 @@ router.get('/dgii/607', (req: Request, res: Response) => {
     totalItbis,
     records
   });
+});
+
+// ----------------------------------------------------------------------------
+// 4. Recepción Rápida de Inventario / Entrada de Mercancía (Stock & Costo Promedio)
+// PUT /product, PUT /products/:id, POST /warehouse-entry, POST /product/stock-entry
+// ----------------------------------------------------------------------------
+async function processStockEntry(req: Request, res: Response) {
+  try {
+    const user = extractAuthUser(req);
+    const companyId = Number(req.body.companyId || user?.companyId || user?.CompanyId || 1);
+    const userId = user?.id || user?.sub || 1;
+    const warehouseId = req.body.warehouseId ? Number(req.body.warehouseId) : 1;
+    const reference = req.body.reference || req.body.ncf || `ENT-${Date.now().toString().slice(-6)}`;
+    const comment = req.body.notes || req.body.comment || req.body.description || 'Entrada rápida de inventario vía POS móvil';
+
+    // Normalizar lista de ítems: soporta payload de 1 producto o array en items/details
+    let itemsToProcess: Array<{ productId: number | string; quantity: number; cost?: number; unitCost?: number }> = [];
+
+    if (Array.isArray(req.body.items) && req.body.items.length > 0) {
+      itemsToProcess = req.body.items;
+    } else if (Array.isArray(req.body.details) && req.body.details.length > 0) {
+      itemsToProcess = req.body.details;
+    } else {
+      const pid = req.params.id || req.body.productId || req.body.id;
+      if (!pid) {
+        return res.status(400).json({ success: false, message: 'Se requiere productId o lista de items.' });
+      }
+      itemsToProcess = [{
+        productId: pid,
+        quantity: Number(req.body.quantity ?? req.body.receivedQuantity ?? req.body.stockToAdd ?? 0),
+        cost: req.body.cost ?? req.body.unitCost ?? req.body.purchasePrice
+      }];
+    }
+
+    const updatedResults = [];
+
+    for (const item of itemsToProcess) {
+      const pId = Number(item.productId);
+      const receivedQty = Number(item.quantity || 0);
+
+      // Obtener producto actual en DB
+      const currentProd = await dbService.queryOne(
+        `SELECT Id, Description, Stock, Cost, CompanyId 
+         FROM dbo.Products 
+         WHERE Id = @pId AND CompanyId = @companyId AND (IsDeleted = 0 OR IsDeleted IS NULL)`,
+        { pId, companyId },
+        'CuadreEnv'
+      );
+
+      if (!currentProd) {
+        continue;
+      }
+
+      const currentStock = Number(currentProd.Stock || 0);
+      const currentCost = Number(currentProd.Cost || 0);
+      const unitCost = item.cost !== undefined && item.cost !== null 
+        ? Number(item.cost) 
+        : (item.unitCost !== undefined && item.unitCost !== null ? Number(item.unitCost) : currentCost);
+
+      // Cálculo atómico de costo promedio ponderado
+      let newCost = currentCost;
+      if (receivedQty > 0) {
+        if (currentStock > 0 && (currentStock + receivedQty) > 0) {
+          newCost = ((currentStock * currentCost) + (receivedQty * unitCost)) / (currentStock + receivedQty);
+          newCost = Math.round(newCost * 100) / 100;
+        } else if (unitCost > 0) {
+          newCost = unitCost;
+        }
+      }
+      const newStock = currentStock + receivedQty;
+
+      // Actualizar producto en dbo.Products
+      await dbService.execute(
+        `UPDATE dbo.Products 
+         SET Stock = @newStock, Cost = @newCost, ModificationDate = GETDATE(), ModifiedBy = @userId 
+         WHERE Id = @pId AND CompanyId = @companyId`,
+        { newStock, newCost, userId: String(userId), pId, companyId },
+        'CuadreEnv'
+      );
+
+      // Registrar movimiento de auditoría en dbo.InventoryMovements
+      try {
+        await dbService.execute(
+          `INSERT INTO dbo.InventoryMovements 
+            (CompanyId, Type, ProductId, Quantity, WarehouseId, PerformedByUserId, OccurredAt, Reference, Comment, BalanceStock, BalanceCost, CostUnit, CreationDate, Active, IsDeleted)
+           VALUES 
+            (@companyId, 1, @pId, @receivedQty, @warehouseId, @userId, GETDATE(), @reference, @comment, @newStock, @newCost, @unitCost, GETDATE(), 1, 0)`,
+          {
+            companyId,
+            pId,
+            receivedQty,
+            warehouseId,
+            userId: Number(userId) || 1,
+            reference,
+            comment,
+            newStock,
+            newCost,
+            unitCost
+          },
+          'CuadreEnv'
+        );
+      } catch (_) {}
+
+      // Actualizar dbo.Inventories si la tabla está en uso
+      try {
+        await dbService.execute(
+          `IF EXISTS (SELECT 1 FROM dbo.Inventories WHERE ProductId = @pId AND CompanyId = @companyId)
+             UPDATE dbo.Inventories SET Quantity = Quantity + @receivedQty, ModificationDate = GETDATE() WHERE ProductId = @pId AND CompanyId = @companyId
+           ELSE
+             INSERT INTO dbo.Inventories (ProductId, WarehouseId, Quantity, CompanyId, CreationDate, Active, IsDeleted) VALUES (@pId, @warehouseId, @newStock, @companyId, GETDATE(), 1, 0)`,
+          { pId, companyId, receivedQty, warehouseId, newStock },
+          'CuadreEnv'
+        );
+      } catch (_) {}
+
+      const record = {
+        productId: currentProd.Id,
+        productName: currentProd.Description,
+        previousStock: currentStock,
+        receivedQuantity: receivedQty,
+        newStock,
+        previousCost: currentCost,
+        unitCost,
+        newCost
+      };
+
+      updatedResults.push(record);
+
+      // Difundir en tiempo real a todas las PCs y terminales conectadas (SSE)
+      sessionService.broadcastEvent('INVENTORY_UPDATED', {
+        companyId,
+        productId: currentProd.Id,
+        productName: currentProd.Description,
+        previousStock: currentStock,
+        receivedQuantity: receivedQty,
+        newStock,
+        newCost,
+        unitCost,
+        source: 'MOBILE_POS_RECEIPT',
+        timestamp: Date.now()
+      });
+    }
+
+    res.json({
+      success: true,
+      message: `Entrada de mercancía registrada exitosamente (${updatedResults.length} producto(s) actualizados).`,
+      data: updatedResults.length === 1 ? updatedResults[0] : updatedResults
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+router.put('/product', processStockEntry);
+router.put('/products/:id', processStockEntry);
+router.post('/warehouse-entry', processStockEntry);
+router.post('/warehouse-entries', processStockEntry);
+router.post('/product/stock-entry', processStockEntry);
+router.post('/products/stock-entry', processStockEntry);
+
+// ----------------------------------------------------------------------------
+// 5. Consulta de Ventas y Top Sellers
+// GET /Sale, GET /sales/today, GET /sales
+// ----------------------------------------------------------------------------
+router.get(['/Sale', '/sales/today', '/sales', '/sales/summary'], async (req: Request, res: Response) => {
+  try {
+    const user = extractAuthUser(req);
+    const companyId = Number(req.query.companyId || user?.companyId || user?.CompanyId || 1);
+    const isTodayOnly = req.path.includes('today') || req.query.today === 'true';
+
+    let salesQuery = `
+      SELECT 
+        s.Id,
+        s.CustomerId,
+        s.Total,
+        s.PaidAmount,
+        s.Status,
+        s.PaymentType,
+        s.PaymentMethod,
+        s.CashRegisterId,
+        s.CashSessionId,
+        s.CompanyId,
+        s.CreationDate,
+        s.Date,
+        s.InvoiceFolio,
+        s.Discount,
+        s.Tax,
+        s.SubTotal,
+        s.Notes,
+        s.OriginChannel
+      FROM dbo.Sales s
+      WHERE s.CompanyId = @companyId
+        AND (s.IsDeleted = 0 OR s.IsDeleted IS NULL)
+    `;
+
+    if (isTodayOnly) {
+      salesQuery += ` AND CAST(s.CreationDate AS DATE) = CAST(GETDATE() AS DATE)`;
+    }
+
+    salesQuery += ` ORDER BY s.Id DESC`;
+
+    const sales = await dbService.query(salesQuery, { companyId }, 'CuadreEnv');
+
+    // Consultar todos los detalles de estas ventas con join a productos para costos y nombres
+    const saleIds = sales.map((s: any) => s.Id);
+    let details: any[] = [];
+
+    if (saleIds.length > 0) {
+      details = await dbService.query(
+        `SELECT 
+           sd.Id,
+           sd.SaleId,
+           sd.ProductId,
+           sd.Quantity,
+           sd.UnitPrice,
+           sd.Discount,
+           sd.Tax,
+           p.Description as ProductName,
+           p.Cost as ProductCost
+         FROM dbo.SaleDetails sd
+         LEFT JOIN dbo.Products p ON p.Id = sd.ProductId
+         WHERE sd.SaleId IN (${saleIds.join(',')})
+           AND (sd.IsDeleted = 0 OR sd.IsDeleted IS NULL)`,
+        {},
+        'CuadreEnv'
+      );
+    }
+
+    // Mapear detalles por SaleId
+    const detailsBySaleId = new Map<string, any[]>();
+    for (const d of details) {
+      const sId = String(d.SaleId);
+      if (!detailsBySaleId.has(sId)) {
+        detailsBySaleId.set(sId, []);
+      }
+      const qty = Number(d.Quantity || 0);
+      const unitPrice = Number(d.UnitPrice || 0);
+      const discount = Number(d.Discount || 0);
+      const tax = Number(d.Tax || 0);
+      const total = (qty * unitPrice) - discount + tax;
+      const cost = Number(d.ProductCost || 0);
+      const profit = (unitPrice - cost) * qty;
+
+      detailsBySaleId.get(sId)!.push({
+        id: d.Id,
+        productId: d.ProductId,
+        productName: d.ProductName || `Producto #${d.ProductId}`,
+        quantity: qty,
+        unitPrice,
+        discount,
+        tax,
+        total,
+        cost,
+        profit
+      });
+    }
+
+    const salesWithDetails = sales.map((s: any) => ({
+      ...s,
+      details: detailsBySaleId.get(String(s.Id)) || [],
+      items: detailsBySaleId.get(String(s.Id)) || []
+    }));
+
+    // Calcular Top 5 Sellers (rentabilidad y más vendidos)
+    const productStats = new Map<number | string, { productId: any; name: string; quantity: number; revenue: number; profit: number }>();
+    for (const d of details) {
+      const pid = d.ProductId;
+      const name = d.ProductName || `Producto #${pid}`;
+      const existing = productStats.get(pid) || {
+        productId: pid,
+        name,
+        quantity: 0,
+        revenue: 0,
+        profit: 0
+      };
+      const qty = Number(d.Quantity || 0);
+      const unitPrice = Number(d.UnitPrice || 0);
+      const cost = Number(d.ProductCost || 0);
+      const total = (qty * unitPrice) - Number(d.Discount || 0) + Number(d.Tax || 0);
+      const profit = (unitPrice - cost) * qty;
+
+      existing.quantity += qty;
+      existing.revenue += total;
+      existing.profit += profit;
+      productStats.set(pid, existing);
+    }
+
+    const topSellers = Array.from(productStats.values())
+      .sort((a, b) => b.quantity - a.quantity || b.revenue - a.revenue)
+      .slice(0, 5)
+      .map(item => ({
+        ...item,
+        revenue: Math.round(item.revenue * 100) / 100,
+        profit: Math.round(item.profit * 100) / 100
+      }));
+
+    const totalRevenue = sales.reduce((sum: number, s: any) => sum + Number(s.Total || 0), 0);
+
+    res.json({
+      success: true,
+      totalSales: sales.length,
+      totalRevenue: Math.round(totalRevenue * 100) / 100,
+      topSellers,
+      data: salesWithDetails
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// ----------------------------------------------------------------------------
+// 6. Facturación POS con Validación Estricta de Stock Negativo y Pagos Auditados
+// POST /cash-register/sale, POST /sales, POST /Sale
+// ----------------------------------------------------------------------------
+router.post(['/cash-register/sale', '/sales', '/Sale'], async (req: Request, res: Response) => {
+  try {
+    const user = extractAuthUser(req);
+    const companyId = Number(req.body.companyId || user?.companyId || user?.CompanyId || 1);
+    const userId = user?.id || user?.sub || 1;
+    const customerId = req.body.customerId ? Number(req.body.customerId) : null;
+    const cashRegisterId = req.body.cashRegisterId ? Number(req.body.cashRegisterId) : null;
+    const cashSessionId = req.body.cashSessionId ? Number(req.body.cashSessionId) : null;
+
+    // Métodos de pago aceptados: 'Efectivo', 'Tarjeta', 'Transferencia', 'Crédito'
+    const rawPayment = req.body.paymentType || req.body.paymentMethod || 'Efectivo';
+    let paymentMethodName = 'Efectivo';
+    let paymentTypeInt = 0; // 0 = Efectivo, 1 = Tarjeta, 2 = Transferencia, 3 = Crédito
+
+    if (typeof rawPayment === 'number') {
+      paymentTypeInt = rawPayment;
+      paymentMethodName = ['Efectivo', 'Tarjeta', 'Transferencia', 'Crédito'][paymentTypeInt] || 'Efectivo';
+    } else {
+      const norm = String(rawPayment).trim().toLowerCase();
+      if (norm.includes('tarjeta') || norm.includes('card')) {
+        paymentTypeInt = 1;
+        paymentMethodName = 'Tarjeta';
+      } else if (norm.includes('transf') || norm.includes('wire')) {
+        paymentTypeInt = 2;
+        paymentMethodName = 'Transferencia';
+      } else if (norm.includes('cred') || norm.includes('fiado')) {
+        paymentTypeInt = 3;
+        paymentMethodName = 'Crédito';
+      } else {
+        paymentTypeInt = 0;
+        paymentMethodName = 'Efectivo';
+      }
+    }
+
+    const items = Array.isArray(req.body.items) ? req.body.items : (Array.isArray(req.body.details) ? req.body.details : []);
+    if (items.length === 0) {
+      return res.status(400).json({ success: false, message: 'La venta debe contener al menos un producto o servicio.' });
+    }
+
+    // 1. REGLA ESTRICTA: Validar Stock Negativo según dbo.CompanySettings.AllowNegativeStock
+    const companySetting = await dbService.queryOne(
+      `SELECT TOP 1 AllowNegativeStock FROM dbo.CompanySettings WHERE CompanyId = @companyId`,
+      { companyId },
+      'CuadreEnv'
+    );
+    const allowNegativeStock = companySetting?.AllowNegativeStock === true || companySetting?.AllowNegativeStock === 1;
+
+    for (const item of items) {
+      const pId = Number(item.productId || item.id);
+      const reqQty = Number(item.quantity || 1);
+
+      const prod = await dbService.queryOne(
+        `SELECT Id, Description, Stock, Cost, IsService, InvoiceWithoutStock 
+         FROM dbo.Products 
+         WHERE Id = @pId AND CompanyId = @companyId`,
+        { pId, companyId },
+        'CuadreEnv'
+      );
+
+      if (!prod) {
+        return res.status(404).json({
+          success: false,
+          errorCode: 'PRODUCT_NOT_FOUND',
+          message: `Producto con ID ${pId} no encontrado en la empresa.`
+        });
+      }
+
+      const isService = !!prod.IsService;
+      const currentStock = Number(prod.Stock || 0);
+
+      if (!allowNegativeStock && !isService) {
+        if (currentStock <= 0 || (currentStock - reqQty) < 0) {
+          return res.status(400).json({
+            success: false,
+            errorCode: 'STOCK_INSUFFICIENT',
+            message: `No se puede facturar "${prod.Description}". Stock insuficiente (${currentStock} disponible(s), ${reqQty} requerido(s)) y la empresa no permite stock negativo.`,
+            productId: pId,
+            productName: prod.Description,
+            availableStock: currentStock,
+            requestedQuantity: reqQty
+          });
+        }
+      }
+    }
+
+    // 2. Calcular montos y cambio
+    let subTotal = 0;
+    let totalTax = 0;
+    const totalDiscount = Number(req.body.discount || 0);
+
+    for (const item of items) {
+      const q = Number(item.quantity || 1);
+      const up = Number(item.unitPrice || item.price || 0);
+      subTotal += (q * up);
+      totalTax += Number(item.tax || 0);
+    }
+
+    const total = Math.max(0, subTotal - totalDiscount + totalTax);
+    const amountReceived = Number(req.body.amountReceived ?? req.body.paidAmount ?? total);
+    const change = Math.max(0, Math.round((amountReceived - total) * 100) / 100);
+    const paidAmount = paymentMethodName === 'Crédito' ? Number(req.body.paidAmount || 0) : Math.min(amountReceived, total);
+
+    const invoiceFolio = req.body.invoiceFolio || `B020000${String(Date.now()).slice(-6)}`;
+    const notes = req.body.notes || 'Facturación POS';
+    const userIdStr = String(userId || 'system');
+
+    // 3. Insertar Venta en dbo.Sales
+    const saleInsertResult = await dbService.query(
+      `INSERT INTO dbo.Sales (
+         CustomerId, Total, PaidAmount, Status, PaymentType, PaymentMethod,
+         CashRegisterId, CashSessionId, CompanyId, CreationDate, Date,
+         InvoiceFolio, SubTotal, Tax, LegalTip, TaxRate, TaxWithheld, VoucherType,
+         Discount, Notes, OriginChannel, Active, IsDeleted, CreateBy, ModifiedBy
+       )
+       OUTPUT INSERTED.Id
+       VALUES (
+         @customerId, @total, @paidAmount, 1, @paymentTypeInt, @paymentTypeInt,
+         @cashRegisterId, @cashSessionId, @companyId, GETDATE(), GETDATE(),
+         @invoiceFolio, @subTotal, @totalTax, 0, 0, 0, 2,
+         @totalDiscount, @notes, 2, 1, 0, @userIdStr, @userIdStr
+       )`,
+      {
+        customerId,
+        total,
+        paidAmount,
+        paymentTypeInt,
+        cashRegisterId,
+        cashSessionId,
+        companyId,
+        invoiceFolio,
+        subTotal,
+        totalTax,
+        totalDiscount,
+        notes,
+        userIdStr
+      },
+      'CuadreEnv'
+    );
+
+    const saleId = saleInsertResult[0]?.Id;
+
+    // 4. Insertar Detalles y Descontar Stock
+    const processedDetails = [];
+    for (const item of items) {
+      const pId = Number(item.productId || item.id);
+      const q = Number(item.quantity || 1);
+      const up = Number(item.unitPrice || item.price || 0);
+      const itemDisc = Number(item.discount || 0);
+      const itemTax = Number(item.tax || 0);
+
+      await dbService.execute(
+        `INSERT INTO dbo.SaleDetails (
+           SaleId, ProductId, Quantity, UnitPrice, Discount, Tax, CreationDate, Active, IsDeleted, CreateBy, ModifiedBy
+         )
+         VALUES (
+           @saleId, @pId, @q, @up, @itemDisc, @itemTax, GETDATE(), 1, 0, @userIdStr, @userIdStr
+         );
+         
+         UPDATE dbo.Products 
+         SET Stock = Stock - @q, ModificationDate = GETDATE() 
+         WHERE Id = @pId AND CompanyId = @companyId AND (IsService = 0 OR IsService IS NULL);`,
+        { saleId, pId, q, up, itemDisc, itemTax, companyId, userIdStr },
+        'CuadreEnv'
+      );
+
+      processedDetails.push({
+        saleId,
+        productId: pId,
+        productName: item.productName || item.description || `Producto #${pId}`,
+        quantity: q,
+        unitPrice: up,
+        discount: itemDisc,
+        tax: itemTax,
+        total: (q * up) - itemDisc + itemTax
+      });
+    }
+
+    // 5. Auditoría Fiscal de Caja (dbo.CashMovements) si el pago fue en Efectivo
+    if (paymentMethodName === 'Efectivo' && paidAmount > 0 && cashRegisterId) {
+      try {
+        await dbService.execute(
+          `INSERT INTO dbo.CashMovements (
+             CashRegisterId, CashSessionId, CompanyId, Amount, Type, Description, Reason, CreationDate, RecordedAt, Active, IsDeleted, CreateBy, ModifiedBy
+           )
+           VALUES (
+             @cashRegisterId, @cashSessionId, @companyId, @paidAmount, 1, @desc, 'VENTA_POS', GETDATE(), GETDATE(), 1, 0, @userIdStr, @userIdStr
+           );
+           
+           UPDATE dbo.CashRegisters 
+           SET ExpectedAmount = ISNULL(ExpectedAmount, 0) + @paidAmount 
+           WHERE Id = @cashRegisterId AND CompanyId = @companyId AND (IsImmutable = 0 OR IsImmutable IS NULL) AND (IsOpen = 1 OR Status = 1);`,
+          {
+            cashRegisterId,
+            cashSessionId,
+            companyId,
+            paidAmount,
+            desc: `Cobro Venta Factura ${invoiceFolio}`,
+            userIdStr
+          },
+          'CuadreEnv'
+        );
+      } catch (_) {}
+    }
+
+    // 6. Propagación en Tiempo Real vía SSE
+    sessionService.broadcastEvent('SALE_COMPLETED', {
+      companyId,
+      saleId,
+      invoiceFolio,
+      total,
+      paidAmount,
+      amountReceived,
+      change,
+      paymentMethod: paymentMethodName,
+      itemsCount: items.length,
+      timestamp: Date.now()
+    });
+
+    sessionService.broadcastEvent('INVENTORY_UPDATED', {
+      companyId,
+      reason: 'SALE_DEDUCTION',
+      saleId,
+      timestamp: Date.now()
+    });
+
+    res.status(201).json({
+      success: true,
+      message: 'Venta registrada y facturada exitosamente.',
+      saleId,
+      invoiceFolio,
+      total,
+      subTotal,
+      tax: totalTax,
+      discount: totalDiscount,
+      paidAmount,
+      amountReceived,
+      change,
+      paymentMethod: paymentMethodName,
+      details: processedDetails
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// ----------------------------------------------------------------------------
+// 7. Registro de Movimientos de Caja (Entrada / Salida de Efectivo)
+// POST /CashMovement, POST /cash-movement
+// ----------------------------------------------------------------------------
+router.post(['/CashMovement', '/cash-movement'], async (req: Request, res: Response) => {
+  try {
+    const user = extractAuthUser(req);
+    const companyId = Number(req.body.companyId || user?.companyId || user?.CompanyId || 1);
+    const userId = user?.id || user?.sub || 1;
+    const userIdStr = String(userId || 'system');
+    const cashRegisterId = req.body.cashRegisterId ? Number(req.body.cashRegisterId) : null;
+    const cashSessionId = req.body.cashSessionId ? Number(req.body.cashSessionId) : null;
+    const amount = Number(req.body.amount || 0);
+
+    if (!cashRegisterId) {
+      return res.status(400).json({ success: false, message: 'cashRegisterId es obligatorio para registrar un movimiento de caja.' });
+    }
+
+    if (amount <= 0) {
+      return res.status(400).json({ success: false, message: 'El monto del movimiento debe ser mayor a cero.' });
+    }
+
+    // Validar estado de la caja registradora en la base de datos
+    const targetRegister = await dbService.queryOne(
+      `SELECT Id, IsOpen, Status, IsImmutable, ExpectedAmount 
+       FROM dbo.CashRegisters 
+       WHERE Id = @cashRegisterId AND CompanyId = @companyId`,
+      { cashRegisterId, companyId },
+      'CuadreEnv'
+    );
+
+    if (!targetRegister) {
+      return res.status(404).json({ success: false, message: `Caja registradora con ID ${cashRegisterId} no encontrada en la empresa.` });
+    }
+
+    if (targetRegister.IsImmutable || targetRegister.IsOpen === false || targetRegister.Status === 2) {
+      return res.status(400).json({
+        success: false,
+        errorCode: 'CASH_REGISTER_CLOSED',
+        message: `La caja registradora #${cashRegisterId} se encuentra cerrada o inmutable. Debe abrir un nuevo turno de caja para registrar movimientos de efectivo.`
+      });
+    }
+
+    // Tipo: 1 = Ingreso / Entrada, 2 = Egreso / Salida / Retiro
+    const rawType = req.body.type || req.body.movementType || 'Ingreso';
+    let typeInt = 1;
+    let typeName = 'Ingreso';
+
+    if (typeof rawType === 'number') {
+      typeInt = rawType === 2 ? 2 : 1;
+      typeName = typeInt === 2 ? 'Egreso' : 'Ingreso';
+    } else {
+      const norm = String(rawType).trim().toLowerCase();
+      if (norm.includes('egreso') || norm.includes('salida') || norm.includes('retiro') || norm.includes('gasto')) {
+        typeInt = 2;
+        typeName = 'Egreso';
+      } else {
+        typeInt = 1;
+        typeName = 'Ingreso';
+      }
+    }
+
+    const description = req.body.description || (typeInt === 1 ? 'Entrada de efectivo a caja' : 'Retiro de efectivo de caja');
+    const reason = req.body.reason || (typeInt === 1 ? 'APORTE_SENCILLO' : 'GASTO_OPERATIVO');
+
+    const result = await dbService.query(
+      `INSERT INTO dbo.CashMovements (
+         CashRegisterId, CashSessionId, CompanyId, Amount, Type, Description, Reason, CreationDate, RecordedAt, Active, IsDeleted, CreateBy, ModifiedBy
+       )
+       OUTPUT INSERTED.Id
+       VALUES (
+         @cashRegisterId, @cashSessionId, @companyId, @amount, @typeInt, @description, @reason, GETDATE(), GETDATE(), 1, 0, @userIdStr, @userIdStr
+       );
+       
+       UPDATE dbo.CashRegisters 
+       SET ExpectedAmount = ISNULL(ExpectedAmount, 0) + (${typeInt === 1 ? '@amount' : '-@amount'})
+       WHERE Id = @cashRegisterId AND CompanyId = @companyId AND (IsImmutable = 0 OR IsImmutable IS NULL);`,
+      {
+        cashRegisterId,
+        cashSessionId,
+        companyId,
+        amount,
+        typeInt,
+        description,
+        reason,
+        userIdStr
+      },
+      'CuadreEnv'
+    );
+
+    const movementId = result[0]?.Id;
+    const updatedReg = await dbService.queryOne(
+      `SELECT ExpectedAmount FROM dbo.CashRegisters WHERE Id = @cashRegisterId`,
+      { cashRegisterId },
+      'CuadreEnv'
+    );
+    const newExpectedAmount = updatedReg?.ExpectedAmount !== undefined ? Number(updatedReg.ExpectedAmount) : null;
+
+    sessionService.broadcastEvent('CASH_MOVEMENT_RECORDED', {
+      companyId,
+      movementId,
+      cashRegisterId,
+      cashSessionId,
+      type: typeName,
+      amount,
+      newExpectedAmount,
+      timestamp: Date.now()
+    });
+
+    res.status(201).json({
+      success: true,
+      message: `Movimiento de caja (${typeName}) registrado exitosamente.`,
+      movementId,
+      cashRegisterId,
+      cashSessionId,
+      type: typeName,
+      amount,
+      expectedAmount: newExpectedAmount
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message });
+  }
 });
 
 export default router;

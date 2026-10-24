@@ -3,6 +3,7 @@ import { reportService } from '../services/reportService';
 import { projectService } from '../services/projectService';
 import { useCurrency } from '../context/CurrencyContext';
 import DataPagination from '../components/common/DataPagination';
+import { getBusinessDateString } from '../utils/date.util';
 import {
   IconBarChart,
   IconDownload,
@@ -185,7 +186,7 @@ export default function ReportsPage() {
   const handleExportCSV = () => {
     let headers = [];
     let rows = [];
-    const dateStr = new Date().toISOString().split('T')[0];
+    const dateStr = getBusinessDateString();
 
     if (activeTab === 'clients') {
       headers = ['ID', 'Cliente', 'Empresa', 'Email', 'Telefono', 'Proyectos_Asignados', 'Canon_Mensual_USD', 'Estado_Comercial'];

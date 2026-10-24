@@ -11,6 +11,7 @@ import {
   CanonicalModule,
   UsmRole
 } from '../services/roleService';
+import { CUADRE_ENV_PRESETS, ModulePreset } from '../constants/modules.constant';
 import { mockAnalyticsService } from '../services/mockAnalyticsService';
 import {
   IconShield,
@@ -82,6 +83,66 @@ export default function RolesPermissionsPage() {
   const [moduleFilter, setModuleFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [showJwtModal, setShowJwtModal] = useState<boolean>(false);
   const [copiedPayload, setCopiedPayload] = useState<boolean>(false);
+  const [viewMode, setViewMode] = useState<'matrix' | 'role'>('matrix');
+  const [presetTargetRoleId, setPresetTargetRoleId] = useState<string | number>(() => roles[0]?.id || 1);
+
+  const handleMassActionToggle = (roleId: string | number, token: string) => {
+    const targetRole = roles.find(r => String(r.id) === String(roleId));
+    if (!targetRole || targetRole.name === 'SuperAdmin') return;
+
+    const moduleCode = token.split(':')[0];
+    const currentPerms = targetRole.permissions || [];
+    const hasToken = currentPerms.includes(token);
+
+    let updatedPerms: string[];
+    let updatedModules = [...(targetRole.modules || [])];
+
+    if (hasToken) {
+      updatedPerms = currentPerms.filter(p => p !== token);
+      const stillHasModule = updatedPerms.some(p => p.startsWith(`${moduleCode}:`));
+      if (!stillHasModule) {
+        updatedModules = updatedModules.filter(m => m !== moduleCode);
+      }
+    } else {
+      updatedPerms = [...currentPerms, token];
+      if (!updatedModules.includes(moduleCode)) {
+        updatedModules.push(moduleCode);
+      }
+    }
+
+    persistRoleUpdate(roleId, {
+      modules: updatedModules,
+      permissions: updatedPerms
+    });
+  };
+
+  const handleSetAllForRole = (roleId: string | number, enableAll: boolean) => {
+    const targetRole = roles.find(r => String(r.id) === String(roleId));
+    if (!targetRole || targetRole.name === 'SuperAdmin') return;
+
+    if (enableAll) {
+      const allPerms = CANONICAL_MODULES.flatMap(m => m.actions.map(a => `${m.code}:${a}`));
+      const allMods = CANONICAL_MODULES.map(m => m.code);
+      persistRoleUpdate(roleId, { modules: allMods, permissions: allPerms });
+    } else {
+      persistRoleUpdate(roleId, { modules: [], permissions: [] });
+    }
+  };
+
+  const handleApplyPresetToRole = (roleId: string | number, preset: ModulePreset) => {
+    const targetRole = roles.find(r => String(r.id) === String(roleId));
+    if (!targetRole || targetRole.name === 'SuperAdmin') return;
+
+    const presetModules = preset.moduleIds;
+    const presetPerms = CANONICAL_MODULES
+      .filter(m => presetModules.includes(m.code))
+      .flatMap(m => m.actions.map(a => `${m.code}:${a}`));
+
+    persistRoleUpdate(roleId, {
+      modules: presetModules,
+      permissions: presetPerms
+    });
+  };
 
   // Modal para Crear / Editar Rol
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -117,13 +178,27 @@ export default function RolesPermissionsPage() {
     return roles.filter(r => r.companyId === 0 || r.companyId === selectedTenantId);
   }, [roles, selectedTenantId]);
 
+  const filteredModules = useMemo(() => {
+    if (!searchQuery.trim()) return CANONICAL_MODULES;
+    const q = searchQuery.toLowerCase().trim();
+    return CANONICAL_MODULES.filter(m => {
+      const nameMatch = m.name.toLowerCase().includes(q) || m.code.toLowerCase().includes(q);
+      const actionMatch = m.actions.some(a => {
+        const token = `${m.code}:${a}`.toLowerCase();
+        const actionLabel = (ACTION_SHORT_NAMES[a] || a).toLowerCase();
+        return token.includes(q) || actionLabel.includes(q);
+      });
+      return nameMatch || actionMatch;
+    });
+  }, [searchQuery]);
+
   const selectedRole = useMemo(() => {
     return roles.find(r => String(r.id) === String(selectedRoleId)) || roles[0] || null;
   }, [roles, selectedRoleId]);
 
-  const totalModulesCount = CANONICAL_MODULES.length;
-  const isSystemAdmin = selectedRole?.isSystemRole && (selectedRole.name === 'Admin' || selectedRole.name === 'SuperAdmin' || selectedRole.name === 'SuperAdmin General');
+  const isSystemAdmin = selectedRole?.name === 'SuperAdmin' || selectedRole?.name === 'SuperAdmin General';
 
+  const totalModulesCount = CANONICAL_MODULES.length;
   const activeModulesCount = useMemo(() => {
     if (!selectedRole) return 0;
     if (isSystemAdmin) return totalModulesCount;
@@ -170,7 +245,7 @@ export default function RolesPermissionsPage() {
   };
 
   const handleToggleModule = (moduleCode: string) => {
-    if (!selectedRole || selectedRole.isSystemRole) return;
+    if (!selectedRole || selectedRole.name === 'SuperAdmin') return;
 
     const currentModules = selectedRole.modules || [];
     const moduleExists = currentModules.includes(moduleCode);
@@ -198,7 +273,7 @@ export default function RolesPermissionsPage() {
   };
 
   const handleToggleAction = (moduleCode: string, action: string) => {
-    if (!selectedRole || selectedRole.isSystemRole) return;
+    if (!selectedRole || selectedRole.name === 'SuperAdmin') return;
 
     const token = `${moduleCode}:${action}`;
     const currentPerms = selectedRole.permissions || [];
@@ -228,7 +303,7 @@ export default function RolesPermissionsPage() {
   };
 
   const handleToggleAllActionsInModule = (moduleCode: string) => {
-    if (!selectedRole || selectedRole.isSystemRole) return;
+    if (!selectedRole || selectedRole.name === 'SuperAdmin') return;
 
     const modConfig = CANONICAL_MODULES.find(m => m.code === moduleCode);
     if (!modConfig) return;
@@ -371,6 +446,44 @@ export default function RolesPermissionsPage() {
         </div>
 
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+          {/* View Mode Toggle */}
+          <div style={{ display: 'flex', background: '#F1F5F9', padding: '3px', borderRadius: '8px', border: '1px solid #CBD5E1' }}>
+            <button
+              type="button"
+              onClick={() => setViewMode('matrix')}
+              style={{
+                padding: '6px 14px',
+                borderRadius: '6px',
+                border: 'none',
+                background: viewMode === 'matrix' ? '#FFFFFF' : 'transparent',
+                color: viewMode === 'matrix' ? '#4B3FDE' : '#64748B',
+                fontWeight: 700,
+                fontSize: '12.5px',
+                cursor: 'pointer',
+                boxShadow: viewMode === 'matrix' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none'
+              }}
+            >
+              💎 Matriz Masiva Transversal
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('role')}
+              style={{
+                padding: '6px 14px',
+                borderRadius: '6px',
+                border: 'none',
+                background: viewMode === 'role' ? '#FFFFFF' : 'transparent',
+                color: viewMode === 'role' ? '#4B3FDE' : '#64748B',
+                fontWeight: 700,
+                fontSize: '12.5px',
+                cursor: 'pointer',
+                boxShadow: viewMode === 'role' ? '0 1px 3px rgba(0,0,0,0.1)' : 'none'
+              }}
+            >
+              📑 Vista por Rol
+            </button>
+          </div>
+
           <select
             value={selectedTenantId}
             onChange={(e) => setSelectedTenantId(Number(e.target.value))}
@@ -433,7 +546,244 @@ export default function RolesPermissionsPage() {
         </div>
       </div>
 
-      {/* Layout Principal: 2 Columnas Elegantes */}
+      {viewMode === 'matrix' ? (
+        <div style={{ backgroundColor: '#FFFFFF', borderRadius: '16px', border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(0,0,0,0.03)', overflow: 'hidden' }}>
+          {/* Toolbar de la Matriz Masiva */}
+          <div style={{ padding: '16px 20px', borderBottom: '1px solid #E2E8F0', background: '#F8FAFC', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#FFFFFF', padding: '6px 12px', borderRadius: '8px', border: '1px solid #CBD5E1' }}>
+                <IconSearch size={14} color="#64748B" />
+                <input
+                  type="text"
+                  placeholder="Filtrar permisos o módulos..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  style={{ border: 'none', background: 'transparent', outline: 'none', fontSize: '12.5px', width: '180px' }}
+                />
+              </div>
+
+              {/* Selector de Rol para Presets */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}>
+                <span style={{ fontWeight: 700, color: '#475569' }}>Aplicar Preset a:</span>
+                <select
+                  value={presetTargetRoleId}
+                  onChange={(e) => setPresetTargetRoleId(e.target.value)}
+                  style={{ padding: '5px 8px', borderRadius: '6px', border: '1px solid #CBD5E1', fontSize: '12px', background: '#fff', fontWeight: 600 }}
+                >
+                  {filteredRoles.filter(r => r.name !== 'SuperAdmin').map(r => (
+                    <option key={r.id} value={r.id}>{r.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Presets Botones Rápidos */}
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                {CUADRE_ENV_PRESETS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => handleApplyPresetToRole(presetTargetRoleId, p)}
+                    style={{
+                      padding: '4px 8px',
+                      borderRadius: '6px',
+                      border: '1px solid #CBD5E1',
+                      background: '#FFFFFF',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      color: '#1E293B'
+                    }}
+                    title={`Aplicar ${p.name} (${p.moduleIds.length} módulos)`}
+                  >
+                    <span>{p.badge}</span>
+                    <span>{p.name.replace('Plan ', '')}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {savedSuccess && (
+              <span style={{ fontSize: '12px', color: '#10B981', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <IconCheckCircle size={14} /> ¡Permisos guardados en tiempo real!
+              </span>
+            )}
+          </div>
+
+          {/* Grid Masivo de Permisos */}
+          <div style={{ overflowX: 'auto', maxHeight: '72vh' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', textAlign: 'left' }}>
+              <thead>
+                <tr style={{ background: '#F8FAFC', borderBottom: '2px solid #E2E8F0', position: 'sticky', top: 0, zIndex: 10 }}>
+                  <th style={{ padding: '12px 16px', minWidth: '240px', background: '#F8FAFC', fontWeight: 800, color: '#0F172A' }}>
+                    Módulo / Permiso Operativo
+                  </th>
+                  {filteredRoles.map((role) => {
+                    const isSys = role.name === 'SuperAdmin';
+                    const permsCount = isSys ? CANONICAL_PERMISSIONS.length : (role.permissions || []).length;
+                    return (
+                      <th
+                        key={role.id}
+                        style={{
+                          padding: '12px 16px',
+                          minWidth: '150px',
+                          textAlign: 'center',
+                          background: '#F8FAFC',
+                          borderLeft: '1px solid #E2E8F0'
+                        }}
+                      >
+                        <div style={{ fontWeight: 800, color: '#0F172A', fontSize: '13px' }}>
+                          {role.name}
+                        </div>
+                        <div style={{ fontSize: '11px', color: '#64748B', margin: '2px 0 6px' }}>
+                          {permsCount} permisos
+                        </div>
+                        {!isSys && (
+                          <div style={{ display: 'flex', justifyContent: 'center', gap: '4px' }}>
+                            <button
+                              type="button"
+                              onClick={() => handleSetAllForRole(role.id, true)}
+                              style={{
+                                fontSize: '10px',
+                                padding: '2px 6px',
+                                borderRadius: '4px',
+                                border: '1px solid #C7D2FE',
+                                background: '#EEF2FF',
+                                color: '#4338CA',
+                                fontWeight: 700,
+                                cursor: 'pointer'
+                              }}
+                              title="Activar todos los permisos para este rol"
+                            >
+                              + Todos
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSetAllForRole(role.id, false)}
+                              style={{
+                                fontSize: '10px',
+                                padding: '2px 6px',
+                                borderRadius: '4px',
+                                border: '1px solid #FECACA',
+                                background: '#FEF2F2',
+                                color: '#DC2626',
+                                fontWeight: 700,
+                                cursor: 'pointer'
+                              }}
+                              title="Limpiar todos los permisos para este rol"
+                            >
+                              - Ninguno
+                            </button>
+                          </div>
+                        )}
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody>
+                {filteredModules.map((module) => {
+                  const filteredActions = module.actions.filter(a => {
+                    if (!searchQuery.trim()) return true;
+                    const token = `${module.code}:${a}`.toLowerCase();
+                    const modName = module.name.toLowerCase();
+                    const actionName = (ACTION_SHORT_NAMES[a] || a).toLowerCase();
+                    const q = searchQuery.toLowerCase().trim();
+                    return token.includes(q) || modName.includes(q) || actionName.includes(q);
+                  });
+
+                  if (filteredActions.length === 0) return null;
+
+                  return (
+                    <React.Fragment key={module.code}>
+                      {/* Fila Encabezado de Módulo */}
+                      <tr style={{ background: '#F1F5F9', borderTop: '1px solid #CBD5E1', borderBottom: '1px solid #CBD5E1' }}>
+                        <td
+                          colSpan={filteredRoles.length + 1}
+                          style={{
+                            padding: '8px 16px',
+                            fontWeight: 800,
+                            color: '#1E293B',
+                            fontSize: '12.5px'
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <span>{MODULE_ICONS[module.code] || '📦'}</span>
+                            <span>{module.name} ({module.code})</span>
+                            <span style={{ fontSize: '11px', fontWeight: 500, color: '#64748B' }}>
+                              — {module.description}
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+
+                      {/* Filas de Permisos / Acciones */}
+                      {filteredActions.map((action) => {
+                        const token = `${module.code}:${action}`;
+                        const actionLabel = ACTION_SHORT_NAMES[action] || action;
+
+                        return (
+                          <tr
+                            key={token}
+                            style={{
+                              borderBottom: '1px solid #F1F5F9',
+                              transition: 'background 0.1s ease'
+                            }}
+                          >
+                            <td style={{ padding: '8px 16px', color: '#334155' }}>
+                              <div style={{ fontWeight: 600 }}>{actionLabel}</div>
+                              <div style={{ fontSize: '10.5px', color: '#94A3B8', fontFamily: 'monospace' }}>
+                                {token}
+                              </div>
+                            </td>
+
+                            {filteredRoles.map((role) => {
+                              const isSys = role.name === 'SuperAdmin';
+                              const hasPerm = isSys || (role.permissions || []).includes(token);
+
+                              return (
+                                <td
+                                  key={role.id}
+                                  style={{
+                                    padding: '8px 16px',
+                                    textAlign: 'center',
+                                    borderLeft: '1px solid #F1F5F9',
+                                    background: isSys ? '#FAF9FD' : (hasPerm ? '#F0FDF4' : 'transparent')
+                                  }}
+                                >
+                                  {isSys ? (
+                                    <span style={{ fontSize: '11px', color: '#10B981', fontWeight: 800 }}>
+                                      🔒 Total
+                                    </span>
+                                  ) : (
+                                    <input
+                                      type="checkbox"
+                                      checked={hasPerm}
+                                      onChange={() => handleMassActionToggle(role.id, token)}
+                                      style={{
+                                        width: '17px',
+                                        height: '17px',
+                                        accentColor: '#4B3FDE',
+                                        cursor: 'pointer'
+                                      }}
+                                    />
+                                  )}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        );
+                      })}
+                    </React.Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
       <div style={{ display: 'grid', gridTemplateColumns: '300px 1fr', gap: '22px', alignItems: 'start' }}>
         {/* Columna Izquierda: Catálogo de Roles */}
         <div style={{
@@ -538,13 +888,13 @@ export default function RolesPermissionsPage() {
                   <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#0F172A', margin: 0 }}>
                     {selectedRole.name}
                   </h2>
-                  {selectedRole.isSystemRole ? (
+                  {selectedRole.name === 'SuperAdmin' ? (
                     <span style={{ fontSize: '11px', background: '#F1F5F9', color: '#475569', padding: '2px 8px', borderRadius: '6px', fontWeight: 600 }}>
-                      🔒 Rol de Sistema
+                      🔒 Rol Maestro de Plataforma
                     </span>
                   ) : (
                     <span style={{ fontSize: '11px', background: '#EEF2FF', color: '#4B3FDE', padding: '2px 8px', borderRadius: '6px', fontWeight: 600 }}>
-                      Rol Personalizado
+                      Rol Configurable ({selectedRole.name})
                     </span>
                   )}
                 </div>
@@ -736,7 +1086,7 @@ export default function RolesPermissionsPage() {
 
                       {/* Control Maestro del Módulo */}
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        {!selectedRole.isSystemRole && isModuleEnabled && (
+                        {selectedRole.name !== 'SuperAdmin' && isModuleEnabled && (
                           <button
                             type="button"
                             onClick={() => handleToggleAllActionsInModule(mod.code)}
@@ -757,9 +1107,9 @@ export default function RolesPermissionsPage() {
                         <input
                           type="checkbox"
                           checked={isModuleEnabled}
-                          disabled={selectedRole.isSystemRole}
+                          disabled={selectedRole.name === 'SuperAdmin'}
                           onChange={() => handleToggleModule(mod.code)}
-                          style={{ width: '18px', height: '18px', cursor: selectedRole.isSystemRole ? 'not-allowed' : 'pointer', accentColor: '#4B3FDE' }}
+                          style={{ width: '18px', height: '18px', cursor: selectedRole.name === 'SuperAdmin' ? 'not-allowed' : 'pointer', accentColor: '#4B3FDE' }}
                           title={isModuleEnabled ? 'Módulo Habilitado' : 'Módulo Inhabilitado'}
                         />
                       </div>
@@ -777,7 +1127,7 @@ export default function RolesPermissionsPage() {
                             <button
                               key={act}
                               type="button"
-                              disabled={selectedRole.isSystemRole}
+                              disabled={selectedRole.name === 'SuperAdmin'}
                               onClick={() => handleToggleAction(mod.code, act)}
                               style={{
                                 padding: '3px 8px',
@@ -787,7 +1137,7 @@ export default function RolesPermissionsPage() {
                                 color: isActActive ? '#4B3FDE' : '#64748B',
                                 fontSize: '11.5px',
                                 fontWeight: isActActive ? 600 : 500,
-                                cursor: selectedRole.isSystemRole ? 'not-allowed' : 'pointer',
+                                cursor: selectedRole.name === 'SuperAdmin' ? 'not-allowed' : 'pointer',
                                 transition: 'all 0.12s ease'
                               }}
                             >
@@ -804,6 +1154,7 @@ export default function RolesPermissionsPage() {
           </div>
         )}
       </div>
+      )}
 
       {/* Modal Técnico: Claims JWT (Ya no ocupa la pantalla principal) */}
       {showJwtModal && (

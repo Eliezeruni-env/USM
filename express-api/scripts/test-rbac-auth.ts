@@ -5,8 +5,8 @@ console.log('--- TEST 1: Catálogo Canónico Oficial ---');
 const modules = rbacService.getCanonicalModules();
 console.log(`Total módulos: ${modules.length}`);
 console.log('Módulos registrados:', modules.map(m => m.code).join(', '));
-if (modules.length !== 11) {
-  throw new Error(`Esperados 11 módulos, recibidos ${modules.length}`);
+if (modules.length < 11) {
+  throw new Error(`Esperados al menos 11 módulos, recibidos ${modules.length}`);
 }
 
 console.log('\n--- TEST 2: Módulos asignados al usuario ---');

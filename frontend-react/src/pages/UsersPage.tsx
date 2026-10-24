@@ -10,6 +10,7 @@ import ResetPasswordModal from '../components/ResetPasswordModal';
 import UserModulesModal from '../components/UserModulesModal';
 import ConfirmDeleteModal from '../components/common/ConfirmDeleteModal';
 import UserStatusConfirmModal from '../components/common/UserStatusConfirmModal';
+import ImpersonateModal from '../components/ImpersonateModal';
 import { IconPlus, IconCheck, IconX } from '../components/icons/FeatherIcons';
 
 export default function UsersPage() {
@@ -26,7 +27,10 @@ export default function UsersPage() {
     statusModalOpen,
     isUpdatingStatus,
     confirmToggleStatus,
-    closeStatusModal
+    closeStatusModal,
+    isImpersonateOpen,
+    closeImpersonateModal,
+    userToImpersonate
   } = useUsers();
 
   return (
@@ -74,7 +78,7 @@ export default function UsersPage() {
       </div>
 
       {/* Modales y Drawers */}
-      <UserModal />
+      {/* UserModal montado globalmente en App.tsx */}
       <UserDetailDrawer />
       <ResetPasswordModal />
       <UserModulesModal />
@@ -96,6 +100,11 @@ export default function UsersPage() {
         loading={isUpdatingStatus}
         onConfirm={confirmToggleStatus}
         onClose={closeStatusModal}
+      />
+      <ImpersonateModal
+        isOpen={isImpersonateOpen}
+        onClose={closeImpersonateModal}
+        user={userToImpersonate}
       />
 
       {/* Toast Notifications */}

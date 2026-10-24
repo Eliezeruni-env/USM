@@ -64,6 +64,30 @@ export const CANONICAL_MODULES: CanonicalModule[] = [
     displayOrder: 3
   },
   {
+    code: 'sales.corporate',
+    name: 'Ventas Corporativas & Líneas de Crédito',
+    description: 'Gestión de clientes empresa con RNC fiscal, límites de crédito, plazos y NCF B01',
+    frontendRoutes: ['/sales/corporate', '/sales/corporate-orders'],
+    actions: ['view', 'create', 'edit', 'delete', 'approve', 'export'],
+    displayOrder: 4
+  },
+  {
+    code: 'sales.distribution',
+    name: 'Rutas de Distribución y Venta al Paso',
+    description: 'Despacho de camiones de reparto, hojas de carga, ventas itinerantes y liquidación a caja',
+    frontendRoutes: ['/sales/distribution', '/sales/routes'],
+    actions: ['view', 'create', 'edit', 'delete', 'approve', 'export'],
+    displayOrder: 5
+  },
+  {
+    code: 'products.detail_sales',
+    name: 'Venta Fraccionada y Menudeo en POS',
+    description: 'Habilita despacho por pesos en dinero o fracciones de medida desde sacos y empaques grandes',
+    frontendRoutes: ['/pos', '/sales/quick-sale', '/products/detail-sales'],
+    actions: ['view', 'create', 'edit'],
+    displayOrder: 6
+  },
+  {
     code: 'billing',
     name: 'Facturación, NCF & Notas de Crédito',
     description: 'Facturación, NCF & Notas de Crédito',
@@ -177,15 +201,77 @@ export const CANONICAL_MODULES: CanonicalModule[] = [
   }
 ];
 
-export const CANONICAL_PERMISSIONS: CanonicalPermission[] = CANONICAL_MODULES.flatMap(mod =>
-  mod.actions.map(action => ({
-    id: `${mod.code}:${action}`,
-    moduleCode: mod.code,
-    action,
-    token: `${mod.code}:${action}`,
-    description: `Acción '${action}' en módulo '${mod.name}'`
-  }))
-);
+export const GRANULAR_OPERATION_PERMISSIONS: CanonicalPermission[] = [
+  {
+    id: 'corporate.read',
+    moduleCode: 'sales.corporate',
+    action: 'view',
+    token: 'corporate.read',
+    description: 'Consultar cartera corporativa y estados de cuenta'
+  },
+  {
+    id: 'corporate.write',
+    moduleCode: 'sales.corporate',
+    action: 'create',
+    token: 'corporate.write',
+    description: 'Crear órdenes comerciales y asignar límites de crédito'
+  },
+  {
+    id: 'corporate.approve_credit',
+    moduleCode: 'sales.corporate',
+    action: 'approve',
+    token: 'corporate.approve_credit',
+    description: 'Autorizar despacho cuando excede el límite de crédito'
+  },
+  {
+    id: 'distribution.manifest',
+    moduleCode: 'sales.distribution',
+    action: 'create',
+    token: 'distribution.manifest',
+    description: 'Crear y cargar hojas de despacho a camiones'
+  },
+  {
+    id: 'distribution.sell',
+    moduleCode: 'sales.distribution',
+    action: 'create',
+    token: 'distribution.sell',
+    description: 'Registrar ventas en calle desde el vehículo'
+  },
+  {
+    id: 'distribution.liquidate',
+    moduleCode: 'sales.distribution',
+    action: 'edit',
+    token: 'distribution.liquidate',
+    description: 'Liquidar chofer/surtidor y cuadrar efectivo con la caja registradora activa'
+  },
+  {
+    id: 'products.detail_sales',
+    moduleCode: 'products.detail_sales',
+    action: 'view',
+    token: 'products.detail_sales',
+    description: 'Acceso a venta al detalle y despacho por fracciones en POS'
+  },
+  {
+    id: 'detail_sales.fractional',
+    moduleCode: 'products.detail_sales',
+    action: 'create',
+    token: 'detail_sales.fractional',
+    description: 'Despacho por montos fijos en dinero o fracciones de peso/volumen'
+  }
+];
+
+export const CANONICAL_PERMISSIONS: CanonicalPermission[] = [
+  ...CANONICAL_MODULES.flatMap(mod =>
+    mod.actions.map(action => ({
+      id: `${mod.code}:${action}`,
+      moduleCode: mod.code,
+      action,
+      token: `${mod.code}:${action}`,
+      description: `Acción '${action}' en módulo '${mod.name}'`
+    }))
+  ),
+  ...GRANULAR_OPERATION_PERMISSIONS
+];
 
 export const roleService = {
   getCanonicalModules(): CanonicalModule[] {

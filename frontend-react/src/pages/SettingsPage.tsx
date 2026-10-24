@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useUsers } from '../context/UserContext';
 import { userService } from '../services/userService';
+import { authService } from '../services/authService';
 import { useCurrency, CURRENCY_CONFIGS, CurrencyCode } from '../context/CurrencyContext';
 import {
   IconUser,
   IconShield,
   IconLock,
+  IconKey,
   IconRefresh,
   IconCheck,
   IconX,
@@ -30,7 +32,7 @@ function generateSecurePassword() {
 export default function SettingsPage() {
   const { showToast } = useUsers();
   const { currency, setCurrency, rates, updateRate, resetRates, convert, format } = useCurrency();
-  const [activeTab, setActiveTab] = useState<'profile' | 'superadmins' | 'tenants' | 'currencies'>('profile');
+  const [activeTab, setActiveTab] = useState<'profile' | 'security' | 'superadmins' | 'tenants' | 'currencies'>('profile');
 
   // Currency Rates Editor State
   const [rateDOP, setRateDOP] = useState<number>(rates.DOP);
@@ -46,6 +48,29 @@ export default function SettingsPage() {
       return null;
     }
   });
+
+  // 2FA state
+  const [twoFactorStatus, setTwoFactorStatus] = useState<{
+    enabled: boolean;
+    enabledAt: string | null;
+    remainingRecoveryCodesCount: number;
+  }>({ enabled: false, enabledAt: null, remainingRecoveryCodesCount: 0 });
+  const [loading2FA, setLoading2FA] = useState(false);
+  const [showSetup2FA, setShowSetup2FA] = useState(false);
+  const [setupData, setSetupData] = useState<{
+    secret: string;
+    otpauthUrl: string;
+    recoveryCodes: string[];
+    setupToken: string;
+  } | null>(null);
+  const [verifyCode2FA, setVerifyCode2FA] = useState('');
+  const [copiedCodes, setCopiedCodes] = useState(false);
+  const [copiedSecret, setCopiedSecret] = useState(false);
+
+  // Disable 2FA modal state
+  const [showDisableModal, setShowDisableModal] = useState(false);
+  const [disablePassword, setDisablePassword] = useState('');
+  const [disableCode, setDisableCode] = useState('');
 
   // Profile Form state
   const [profileForm, setProfileForm] = useState({
@@ -86,9 +111,83 @@ export default function SettingsPage() {
     }
   };
 
+  const loadTwoFactorStatus = async () => {
+    try {
+      const res = await authService.getTwoFactorStatus();
+      if (res && res.success) {
+        setTwoFactorStatus({
+          enabled: Boolean(res.enabled),
+          enabledAt: res.enabledAt || null,
+          remainingRecoveryCodesCount: res.remainingRecoveryCodesCount || 0,
+        });
+      }
+    } catch (_) {}
+  };
+
   useEffect(() => {
     loadSuperAdmins();
+    loadTwoFactorStatus();
   }, []);
+
+  const handleStartSetup2FA = async () => {
+    setLoading2FA(true);
+    try {
+      const res = await authService.setupTwoFactor();
+      if (res && res.success) {
+        setSetupData(res);
+        setShowSetup2FA(true);
+        setVerifyCode2FA('');
+        setCopiedCodes(false);
+        setCopiedSecret(false);
+      }
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || err?.message || 'Error al iniciar 2FA', 'error');
+    } finally {
+      setLoading2FA(false);
+    }
+  };
+
+  const handleConfirmEnable2FA = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!verifyCode2FA.trim() || !setupData?.setupToken) {
+      showToast('Por favor introduce el código de 6 dígitos.', 'error');
+      return;
+    }
+    setLoading2FA(true);
+    try {
+      const res = await authService.verifyAndEnableTwoFactor(setupData.setupToken, verifyCode2FA.trim());
+      showToast(res.message || '2FA activado con éxito.');
+      setShowSetup2FA(false);
+      setSetupData(null);
+      setVerifyCode2FA('');
+      loadTwoFactorStatus();
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || err?.message || 'Código inválido o expirado.', 'error');
+    } finally {
+      setLoading2FA(false);
+    }
+  };
+
+  const handleDisable2FA = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!disablePassword) {
+      showToast('Introduce tu contraseña actual para confirmar.', 'error');
+      return;
+    }
+    setLoading2FA(true);
+    try {
+      const res = await authService.disableTwoFactor(disablePassword, disableCode);
+      showToast(res.message || '2FA desactivado.');
+      setShowDisableModal(false);
+      setDisablePassword('');
+      setDisableCode('');
+      loadTwoFactorStatus();
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || err?.message || 'Error al desactivar 2FA.', 'error');
+    } finally {
+      setLoading2FA(false);
+    }
+  };
 
   // Handle Save Profile
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -286,6 +385,37 @@ export default function SettingsPage() {
         >
           <IconUser size={17} />
           Mi Perfil SuperAdmin
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('security')}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            padding: '12px 18px',
+            background: 'none',
+            border: 'none',
+            borderBottom: activeTab === 'security' ? '3px solid #4B3FDE' : '3px solid transparent',
+            color: activeTab === 'security' ? '#4B3FDE' : '#6B7280',
+            fontWeight: activeTab === 'security' ? 700 : 500,
+            fontSize: '14px',
+            cursor: 'pointer',
+            marginBottom: '-2px',
+            transition: 'all 0.15s ease'
+          }}
+        >
+          <IconLock size={17} />
+          Seguridad &amp; 2FA
+          <span style={{
+            display: 'inline-block',
+            width: '8px',
+            height: '8px',
+            borderRadius: '50%',
+            background: twoFactorStatus.enabled ? '#10B981' : '#F59E0B',
+            marginLeft: '4px'
+          }} title={twoFactorStatus.enabled ? '2FA Activo' : '2FA No Configurado'} />
         </button>
 
         <button
@@ -559,7 +689,446 @@ export default function SettingsPage() {
         </div>
       )}
 
-      {/* TAB 2: GESTIÓN DE SUPERADMINS */}
+      {/* TAB 1.5: SEGURIDAD & 2FA */}
+      {activeTab === 'security' && (
+        <div style={{ maxWidth: '820px' }}>
+          {/* Card Estado Principal */}
+          <div style={{
+            background: '#FFFFFF',
+            border: '1px solid #E5E7EB',
+            borderRadius: '12px',
+            padding: '24px',
+            boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+            marginBottom: '24px'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div style={{
+                  width: '48px',
+                  height: '48px',
+                  borderRadius: '12px',
+                  background: twoFactorStatus.enabled ? '#ECFDF5' : '#EEF2FF',
+                  color: twoFactorStatus.enabled ? '#059669' : '#4B3FDE',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}>
+                  <IconShield size={24} />
+                </div>
+                <div>
+                  <h3 style={{ margin: '0 0 2px', fontSize: '17px', fontWeight: 700, color: '#111827' }}>
+                    Autenticación de Dos Factores (2FA / TOTP)
+                  </h3>
+                  <p style={{ margin: 0, fontSize: '13px', color: '#6B7280' }}>
+                    Protección estándar RFC 6238 compatible con Google Authenticator, Microsoft y Authy.
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <span style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '6px 12px',
+                  borderRadius: '20px',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  background: twoFactorStatus.enabled ? '#DEF7EC' : '#FEF3C7',
+                  color: twoFactorStatus.enabled ? '#03543F' : '#92400E',
+                  border: `1px solid ${twoFactorStatus.enabled ? '#84E1BC' : '#FCD34D'}`
+                }}>
+                  {twoFactorStatus.enabled ? (
+                    <>
+                      <IconCheckCircle size={14} /> 2FA Activo y Protegido
+                    </>
+                  ) : (
+                    <>
+                      <IconAlertCircle size={14} /> 2FA No Configurado
+                    </>
+                  )}
+                </span>
+              </div>
+            </div>
+
+            {/* Si NO está habilitado y NO está en proceso de configuración */}
+            {!twoFactorStatus.enabled && !showSetup2FA && (
+              <div>
+                <p style={{ fontSize: '13.5px', color: '#4B5563', lineHeight: 1.6, marginBottom: '20px' }}>
+                  El Doble Factor de Autenticación agrega una capa crítica de blindaje contra accesos no autorizados a tu cuenta de SuperAdmin. Incluso si un atacante conoce tu contraseña, necesitará el código temporal de 6 dígitos generado en tu teléfono móvil para poder iniciar sesión.
+                </p>
+
+                <div style={{
+                  background: '#F8FAFC',
+                  border: '1px solid #E2E8F0',
+                  borderRadius: '8px',
+                  padding: '14px 18px',
+                  marginBottom: '20px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '12px'
+                }}>
+                  <IconKey size={20} color="#4B3FDE" />
+                  <span style={{ fontSize: '13px', color: '#334155' }}>
+                    Funciona de forma 100% autónoma y offline con el motor nativo de CuadreEnv sin depender de servidores o suscripciones externas.
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleStartSetup2FA}
+                  disabled={loading2FA}
+                  style={{
+                    background: '#4B3FDE',
+                    color: '#FFFFFF',
+                    border: 'none',
+                    borderRadius: '8px',
+                    padding: '11px 22px',
+                    fontWeight: 700,
+                    fontSize: '14px',
+                    cursor: loading2FA ? 'not-allowed' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    boxShadow: '0 2px 6px rgba(75, 63, 222, 0.25)'
+                  }}
+                >
+                  <IconKey size={16} />
+                  {loading2FA ? 'Iniciando configuración...' : 'Activar Doble Factor (2FA) Ahora'}
+                </button>
+              </div>
+            )}
+
+            {/* Proceso de Configuración Guiada (Paso 1, 2 y 3) */}
+            {showSetup2FA && setupData && (
+              <div style={{ borderTop: '1px solid #E5E7EB', paddingTop: '20px', marginTop: '16px' }}>
+                <h4 style={{ fontSize: '15px', fontWeight: 700, color: '#111827', margin: '0 0 16px' }}>
+                  Paso a paso para activar tu autenticador:
+                </h4>
+
+                {/* Paso 1: QR & Secreto */}
+                <div style={{ display: 'grid', gridTemplateColumns: '180px 1fr', gap: '24px', alignItems: 'center', marginBottom: '24px' }}>
+                  <div style={{ textAlign: 'center' }}>
+                    <img
+                      src={`https://api.qrserver.com/v1/create-qr-code/?size=170x170&data=${encodeURIComponent(setupData.otpauthUrl)}`}
+                      alt="Código QR 2FA"
+                      style={{
+                        width: '160px',
+                        height: '160px',
+                        borderRadius: '8px',
+                        border: '1px solid #E2E8F0',
+                        boxShadow: '0 2px 4px rgba(0,0,0,0.05)'
+                      }}
+                    />
+                    <div style={{ fontSize: '11px', color: '#64748B', marginTop: '6px' }}>
+                      Escanea con Google Authenticator o Microsoft
+                    </div>
+                  </div>
+
+                  <div>
+                    <div style={{ fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
+                      1. Escanea el código QR o copia la clave secreta manual:
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
+                      <code style={{
+                        background: '#F1F5F9',
+                        padding: '8px 12px',
+                        borderRadius: '6px',
+                        fontFamily: 'monospace',
+                        fontWeight: 700,
+                        fontSize: '13px',
+                        color: '#1E293B',
+                        letterSpacing: '1px'
+                      }}>
+                        {setupData.secret}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(setupData.secret);
+                          setCopiedSecret(true);
+                          setTimeout(() => setCopiedSecret(false), 2000);
+                        }}
+                        style={{
+                          background: '#E2E8F0',
+                          border: 'none',
+                          padding: '7px 12px',
+                          borderRadius: '6px',
+                          cursor: 'pointer',
+                          fontSize: '12px',
+                          fontWeight: 600
+                        }}
+                      >
+                        {copiedSecret ? '¡Copiado!' : 'Copiar Clave'}
+                      </button>
+                    </div>
+                    <p style={{ margin: 0, fontSize: '12px', color: '#64748B', lineHeight: 1.4 }}>
+                      Abre tu aplicación autenticadora favorita (Google Authenticator, Microsoft Authenticator, 1Password, Authy) y agrega una nueva cuenta escaneando el código QR.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Paso 2: Códigos de Emergencia */}
+                <div style={{
+                  background: '#F8FAFC',
+                  border: '1px solid #CBD5E1',
+                  borderRadius: '10px',
+                  padding: '16px',
+                  marginBottom: '24px'
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                    <div style={{ fontSize: '13px', fontWeight: 700, color: '#1E293B' }}>
+                      2. Códigos de Recuperación de Emergencia (Un solo uso cada uno):
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(setupData.recoveryCodes.join('\n'));
+                        setCopiedCodes(true);
+                        setTimeout(() => setCopiedCodes(false), 2000);
+                      }}
+                      style={{
+                        background: '#4B3FDE',
+                        color: '#FFF',
+                        border: 'none',
+                        padding: '5px 12px',
+                        borderRadius: '6px',
+                        cursor: 'pointer',
+                        fontSize: '12px',
+                        fontWeight: 600
+                      }}
+                    >
+                      {copiedCodes ? '¡Códigos Copiados!' : 'Copiar Todos'}
+                    </button>
+                  </div>
+
+                  <p style={{ margin: '0 0 12px', fontSize: '12px', color: '#64748B' }}>
+                    Guarda estos códigos en un lugar seguro. Si alguna vez pierdes o cambias tu celular, cada uno de estos códigos te permitirá iniciar sesión una vez.
+                  </p>
+
+                  <div style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(4, 1fr)',
+                    gap: '8px'
+                  }}>
+                    {setupData.recoveryCodes.map((code, idx) => (
+                      <div key={idx} style={{
+                        background: '#FFFFFF',
+                        border: '1px solid #E2E8F0',
+                        borderRadius: '6px',
+                        padding: '6px 10px',
+                        fontFamily: 'monospace',
+                        fontWeight: 700,
+                        fontSize: '12.5px',
+                        textAlign: 'center',
+                        color: '#0F172A'
+                      }}>
+                        {code}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Paso 3: Confirmación con código de 6 dígitos */}
+                <form onSubmit={handleConfirmEnable2FA} style={{ borderTop: '1px solid #E2E8F0', paddingTop: '18px' }}>
+                  <div style={{ fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '8px' }}>
+                    3. Ingresa el código de 6 dígitos generado por tu app para confirmar:
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <input
+                      type="text"
+                      maxLength={6}
+                      placeholder="000000"
+                      value={verifyCode2FA}
+                      onChange={(e) => setVerifyCode2FA(e.target.value.replace(/\D/g, ''))}
+                      style={{
+                        width: '180px',
+                        padding: '10px 14px',
+                        borderRadius: '8px',
+                        border: '2px solid #4B3FDE',
+                        fontSize: '20px',
+                        letterSpacing: '5px',
+                        fontFamily: 'monospace',
+                        fontWeight: 700,
+                        textAlign: 'center'
+                      }}
+                      autoFocus
+                    />
+
+                    <button
+                      type="submit"
+                      disabled={loading2FA || verifyCode2FA.length !== 6}
+                      style={{
+                        background: '#059669',
+                        color: '#FFFFFF',
+                        border: 'none',
+                        borderRadius: '8px',
+                        padding: '12px 20px',
+                        fontWeight: 700,
+                        fontSize: '13.5px',
+                        cursor: verifyCode2FA.length === 6 ? 'pointer' : 'not-allowed',
+                        opacity: verifyCode2FA.length === 6 ? 1 : 0.6,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px'
+                      }}
+                    >
+                      <IconCheck size={16} />
+                      {loading2FA ? 'Verificando...' : 'Verificar y Activar 2FA'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSetup2FA(false);
+                        setSetupData(null);
+                        setVerifyCode2FA('');
+                      }}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: '#64748B',
+                        fontSize: '13px',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+
+            {/* Si YA está habilitado */}
+            {twoFactorStatus.enabled && (
+              <div>
+                <p style={{ fontSize: '13.5px', color: '#4B5563', lineHeight: 1.6, marginBottom: '16px' }}>
+                  El Doble Factor de Autenticación está plenamente activo en tu cuenta. Cada vez que inicies sesión se te solicitará un código de 6 dígitos generado en tu teléfono móvil.
+                </p>
+
+                <div style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(2, 1fr)',
+                  gap: '14px',
+                  marginBottom: '20px'
+                }}>
+                  <div style={{ background: '#F8FAFC', padding: '14px', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
+                    <div style={{ fontSize: '12px', color: '#64748B', marginBottom: '4px' }}>Algoritmo &amp; Estándar:</div>
+                    <div style={{ fontSize: '13px', fontWeight: 700, color: '#1E293B' }}>RFC 6238 TOTP (30s / 6 dígitos)</div>
+                  </div>
+                  <div style={{ background: '#F8FAFC', padding: '14px', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
+                    <div style={{ fontSize: '12px', color: '#64748B', marginBottom: '4px' }}>Códigos de Recuperación Restantes:</div>
+                    <div style={{ fontSize: '13px', fontWeight: 700, color: '#1E293B' }}>
+                      {twoFactorStatus.remainingRecoveryCodesCount} códigos disponibles
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowDisableModal(true)}
+                  style={{
+                    background: '#FEE2E2',
+                    color: '#DC2626',
+                    border: '1px solid #FCA5A5',
+                    borderRadius: '8px',
+                    padding: '9px 18px',
+                    fontWeight: 600,
+                    fontSize: '13px',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Desactivar 2FA en esta cuenta
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Modal para Desactivar 2FA */}
+      {showDisableModal && (
+        <div
+          className="dialog-overlay"
+          onClick={(e) => e.target === e.currentTarget && setShowDisableModal(false)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="dialog" style={{ width: '400px', maxWidth: '95vw' }}>
+            <div className="dialog-head">
+              <div>
+                <h3>Desactivar Doble Factor (2FA)</h3>
+                <p style={{ margin: '2px 0 0', fontSize: '12px', color: 'var(--ink-faint)' }}>
+                  Confirma tu contraseña para remover la protección
+                </p>
+              </div>
+              <button
+                type="button"
+                className="panel-close"
+                onClick={() => setShowDisableModal(false)}
+              >
+                <IconX size={14} />
+              </button>
+            </div>
+
+            <form onSubmit={handleDisable2FA} className="dialog-body" style={{ padding: '20px' }}>
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
+                  Contraseña Actual del SuperAdmin
+                </label>
+                <input
+                  type="password"
+                  placeholder="Tu contraseña actual"
+                  value={disablePassword}
+                  onChange={(e) => setDisablePassword(e.target.value)}
+                  autoFocus
+                  required
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+                />
+              </div>
+
+              <div style={{ marginBottom: '20px' }}>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
+                  Código de 6 dígitos o de recuperación (Opcional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Código 2FA o de recuperación"
+                  value={disableCode}
+                  onChange={(e) => setDisableCode(e.target.value)}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setShowDisableModal(false)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={loading2FA || !disablePassword}
+                  style={{
+                    background: '#DC2626',
+                    color: '#FFF',
+                    border: 'none',
+                    borderRadius: '8px',
+                    padding: '9px 18px',
+                    fontWeight: 600,
+                    cursor: loading2FA ? 'not-allowed' : 'pointer'
+                  }}
+                >
+                  {loading2FA ? 'Desactivando...' : 'Confirmar Desactivación'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
       {activeTab === 'superadmins' && (
         <div>
           {/* Header Action Bar */}

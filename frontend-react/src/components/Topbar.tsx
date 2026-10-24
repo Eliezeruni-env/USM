@@ -1,15 +1,21 @@
 import React, { useState } from 'react';
 import { authService } from '../services/authService';
 import { useCurrency, CURRENCY_CONFIGS, CurrencyCode } from '../context/CurrencyContext';
-import { IconLogOut } from './icons/FeatherIcons';
+import { IconLogOut, IconSearch } from './icons/FeatherIcons';
+import DemoNotificationBell from './DemoNotificationBell';
 
-export default function Topbar({ onLogout }) {
+interface TopbarProps {
+  onLogout: () => void;
+  onSelectView?: (view: string) => void;
+}
+
+export default function Topbar({ onLogout, onSelectView }: TopbarProps) {
   const [currentUser, setCurrentUser] = useState(authService.getCurrentUser());
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const { currency, setCurrency } = useCurrency();
 
-  const getInitials = (name) => {
-    if (!name) return 'AD';
+  const getInitials = (name?: string | null) => {
+    if (!name) return 'AP';
     const parts = name.split(' ');
     if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
     return name.slice(0, 2).toUpperCase();
@@ -32,7 +38,33 @@ export default function Topbar({ onLogout }) {
         <span>Configuración</span>
       </nav>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+        {/* Command Palette Trigger */}
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new CustomEvent('open:command-palette'))}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            background: '#FAF9FD',
+            border: '1px solid #E2E8F0',
+            borderRadius: '9px',
+            padding: '6px 12px',
+            fontSize: '12.5px',
+            color: '#64748B',
+            cursor: 'pointer',
+            transition: 'all 0.15s ease'
+          }}
+          title="Buscar rápido o ejecutar comandos (Ctrl + K)"
+        >
+          <IconSearch size={14} color="#6366F1" />
+          <span style={{ fontWeight: 600, color: '#475569' }}>Buscar...</span>
+          <kbd style={{ fontSize: '10px', background: '#FFFFFF', border: '1px solid #CBD5E1', padding: '1px 5px', borderRadius: '4px', fontWeight: 800, color: '#6366F1' }}>
+            Ctrl K
+          </kbd>
+        </button>
+
         {/* Selector de Divisa Global */}
         <div
           style={{
@@ -77,6 +109,9 @@ export default function Topbar({ onLogout }) {
             );
           })}
         </div>
+
+        {/* Campanita de Notificaciones de Demos en Tiempo Real */}
+        <DemoNotificationBell onSelectView={onSelectView} />
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column' }}>
@@ -129,7 +164,6 @@ export default function Topbar({ onLogout }) {
           </div>
         </div>
       )}
-
     </header>
   );
 }

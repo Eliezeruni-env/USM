@@ -7,8 +7,8 @@ import React, { useState, useEffect } from 'react';
 import { paymentService } from '../services/paymentService';
 import { userService } from '../services/userService';
 import { useCurrency } from '../context/CurrencyContext';
-import SendInvoiceModal from '../components/SendInvoiceModal';
 import DataPagination from '../components/common/DataPagination';
+import { formatBusinessDate } from '../utils/date.util';
 import {
   IconCreditCard,
   IconSearch,
@@ -411,7 +411,7 @@ export default function PaymentsPage() {
                       <div style={{ fontSize: '11px', color: '#94A3B8', fontFamily: 'JetBrains Mono' }}>{p.reference}</div>
                     </td>
                     <td style={{ padding: '12px 16px', color: '#64748B', fontSize: '12px' }}>
-                      {new Date(p.paymentDate).toLocaleDateString('es-DO', { year: 'numeric', month: 'short', day: 'numeric' })}
+                      {formatBusinessDate(p.paymentDate)}
                     </td>
                     <td style={{ padding: '12px 16px', fontWeight: 700, color: '#0F172A' }}>
                       {format(p.amount)}

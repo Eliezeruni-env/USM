@@ -44,6 +44,8 @@ router.delete('/:id', usersController.deleteUser);
 
 // POST /api/users/:id/reset-password - reset password
 router.post('/:id/reset-password', usersController.resetPassword);
+router.post('/:id/password', usersController.resetPassword);
+router.put('/:id/password', usersController.resetPassword);
 
 // POST /api/users/:id/send-invoice - send digital invoice via Gmail
 router.post('/:id/send-invoice', usersController.sendInvoice);

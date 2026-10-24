@@ -133,6 +133,24 @@ export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
         moduleCode: "customers",
         description: "Directorio de clientes, RNC/Cédula, contacto y condiciones de pago",
         section: "Operaciones Comerciales"
+      },
+      {
+        id: "sales-corporate",
+        name: "Ventas Corporativas & Líneas de Crédito",
+        route: "/sales/corporate",
+        icon: "cil-briefcase",
+        moduleCode: "sales.corporate",
+        description: "Gestión de clientes empresa con RNC fiscal, límites de crédito, plazos a 15/30/60 días y facturas NCF B01",
+        section: "Operaciones Comerciales"
+      },
+      {
+        id: "sales-distribution",
+        name: "Rutas de Distribución y Venta al Paso",
+        route: "/sales/distribution",
+        icon: "cil-truck",
+        moduleCode: "sales.distribution",
+        description: "Despacho de camiones de reparto, hojas de carga, ventas itinerantes a colmados y liquidación a caja",
+        section: "Operaciones Comerciales"
       }
     ]
   },
@@ -209,6 +227,15 @@ export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
         icon: "cil-settings",
         moduleCode: "inventory",
         description: "Familias de productos, marcas, unidades de medida y tipos de artículo",
+        section: "Inventario & Almacenes"
+      },
+      {
+        id: "products-detail-sales",
+        name: "Venta Fraccionada y Menudeo en POS",
+        route: "/products/detail-sales",
+        icon: "cil-balance-scale",
+        moduleCode: "products.detail_sales",
+        description: "Despacho por valor en dinero (RD$ 10, RD$ 25, RD$ 50) o por fracciones de medida (libras, kilos)",
         section: "Inventario & Almacenes"
       }
     ]
@@ -369,12 +396,10 @@ export function resolveMenuItemAssignment(value: unknown): {
         }
       } else if (id === 'company' || id === 'empresa' || id === 'administration' || id === 'admin') {
         // Manejo legacy para 'company' / 'administration':
-        // Solo expandir si la lista guardada contiene ÚNICAMENTE códigos legacy y ningún módulo granular seleccionado.
-        const isOnlyLegacyAdmin = storedIds.every((s) =>
-          ['company', 'empresa', 'administration', 'admin'].includes(s.toLowerCase())
-        );
-        if (isOnlyLegacyAdmin) {
-          const adminSubIds = ['users', 'admin-roles', 'admin-roles-matrix', 'admin-approvals', 'company-settings', 'profile'];
+        // Expandir a todos los submódulos de administración a menos que la asignación ya contenga submódulos específicos de administración.
+        const adminSubIds = ['users', 'admin-roles', 'admin-roles-matrix', 'admin-approvals', 'company-settings', 'profile'];
+        const hasSpecificAdminSubItems = storedIds.some((sId) => adminSubIds.includes(sId));
+        if (!hasSpecificAdminSubItems) {
           itemIds.push(...adminSubIds);
         }
       } else {
@@ -393,18 +418,129 @@ export function resolveMenuItemAssignment(value: unknown): {
 export const DEFAULT_ROLE_MODULES: Record<string, string[]> = {
   SuperAdmin: CUADRE_ENV_ALL_ITEMS.map((item) => item.id),
   Admin: CUADRE_ENV_ALL_ITEMS.map((item) => item.id),
+  CompanyAdmin: CUADRE_ENV_ALL_ITEMS.map((item) => item.id),
   Supervisor: [
-    'dashboard', 'metrics', 'sales', 'billing', 'cash-register', 'fraud-guardian',
+    'dashboard', 'metrics', 'mobile-pos', 'sales', 'sales-corporate', 'billing', 'cash-register', 'fraud-guardian',
     'receivables', 'customers', 'inventory-stock', 'inventory-entries', 'inventory-outlets',
-    'inventory-transfers', 'inventory-warehouses', 'inventory-manage-requests', 'products',
+    'inventory-transfers', 'inventory-warehouses', 'inventory-manage-requests', 'products', 'products-detail-sales',
     'purchases-suppliers', 'purchases-orders', 'purchases-receipts', 'profile', 'admin-approvals'
   ],
   Cajero: [
-    'dashboard', 'sales', 'billing', 'services', 'cash-register', 'receivables',
-    'credit-notes', 'customers', 'products', 'profile'
+    'dashboard', 'sales', 'mobile-pos', 'billing', 'services', 'cash-register', 'receivables',
+    'credit-notes', 'customers', 'products', 'products-detail-sales', 'profile'
   ],
   Vendedor: [
-    'dashboard', 'sales', 'mobile-pos', 'services', 'customers', 'products',
+    'dashboard', 'sales', 'mobile-pos', 'services', 'customers', 'products', 'products-detail-sales',
     'inventory-stock', 'profile'
+  ],
+  'Surtidor / Chofer de Reparto': [
+    'sales-distribution', 'profile'
   ]
 };
+
+// ============================================================================
+// Plantillas de Módulos (Presets / Planes de Licenciamiento SaaS)
+// ============================================================================
+export interface ModulePreset {
+  id: string;
+  name: string;
+  badge: string;
+  tagline: string;
+  description: string;
+  color: string;
+  bg: string;
+  border: string;
+  moduleIds: string[];
+}
+
+export const CUADRE_ENV_PRESETS: ModulePreset[] = [
+  {
+    id: 'kiosk',
+    name: 'Plan Básico / Kiosco',
+    badge: '🏪 Básico POS',
+    tagline: 'Facturación directa y caja',
+    description: 'Punto de venta táctil/móvil, registro de ventas, facturación con NCF y control de caja.',
+    color: '#0284C7',
+    bg: '#F0F9FF',
+    border: '#BAE6FD',
+    moduleIds: [
+      'dashboard', 'mobile-pos', 'sales', 'billing', 'cash-register', 'customers', 'profile'
+    ]
+  },
+  {
+    id: 'standard',
+    name: 'Plan Estándar Comercial',
+    badge: '🛒 Comercial',
+    tagline: 'Ventas, reportes y clientes',
+    description: 'Ventas completas, caja, reportes DGII (606/607), cuentas por cobrar, clientes y catálogo de productos.',
+    color: '#16A34A',
+    bg: '#F0FDF4',
+    border: '#BBF7D0',
+    moduleIds: [
+      'dashboard', 'metrics', 'mobile-pos', 'sales', 'billing', 'billing-reports-dgii', 'services',
+      'cash-register', 'receivables', 'credit-notes', 'customers', 'products', 'profile'
+    ]
+  },
+  {
+    id: 'inventory',
+    name: 'Plan Inventario & Almacenes',
+    badge: '📦 Inventario',
+    tagline: 'Stock, depósitos y compras',
+    description: 'Comercial + control integral de stock, depósitos, mermas, traslados, órdenes de compra y recepciones.',
+    color: '#D97706',
+    bg: '#FFFBEB',
+    border: '#FDE68A',
+    moduleIds: [
+      'dashboard', 'metrics', 'mobile-pos', 'sales', 'billing', 'billing-reports-dgii', 'services',
+      'cash-register', 'receivables', 'credit-notes', 'customers',
+      'inventory-stock', 'inventory-entries', 'inventory-outlets', 'inventory-transfers', 'inventory-warehouses',
+      'products', 'products-settings',
+      'purchases-suppliers', 'purchases-orders', 'purchases-receipts', 'payments',
+      'company-settings', 'profile'
+    ]
+  },
+  {
+    id: 'retail',
+    name: 'Plan Retail & Equipo',
+    badge: '🏬 Retail',
+    tagline: 'Operaciones + Equipo y Roles',
+    description: 'Operaciones comerciales, almacenes, compras a suplidores y administración de equipo/roles.',
+    color: '#4F46E5',
+    bg: '#EEF2FF',
+    border: '#C7D2FE',
+    moduleIds: [
+      'dashboard', 'metrics', 'mobile-pos', 'sales', 'sales-corporate', 'sales-distribution', 'billing', 'billing-reports-dgii', 'services',
+      'cash-register', 'receivables', 'credit-notes', 'customers',
+      'inventory-stock', 'inventory-entries', 'inventory-outlets', 'inventory-transfers', 'inventory-warehouses', 'inventory-manage-requests',
+      'products', 'products-settings', 'products-detail-sales',
+      'purchases-suppliers', 'purchases-orders', 'purchases-receipts', 'payments',
+      'users', 'admin-roles', 'admin-roles-matrix', 'admin-approvals', 'company-settings', 'profile'
+    ]
+  },
+  {
+    id: 'distribution-b2b',
+    name: 'Plan Corporativo & Rutas de Distribución',
+    badge: '🚚 Distribución B2B',
+    tagline: 'Rutas de reparto y crédito corporativo',
+    description: 'Gestión de clientes corporativos con RNC, límites de crédito, plazos a 15/30/60 días, hojas de despacho a camiones y liquidación a caja de surtidores.',
+    color: '#0891B2',
+    bg: '#ECFEFF',
+    border: '#A5F3FC',
+    moduleIds: [
+      'dashboard', 'sales', 'sales-corporate', 'sales-distribution', 'billing',
+      'inventory-stock', 'cash-register', 'receivables', 'customers', 'products', 'products-detail-sales', 'profile'
+    ]
+  },
+  {
+    id: 'enterprise',
+    name: 'Plan Full Enterprise (Todos)',
+    badge: '👑 Total',
+    tagline: 'Todos los módulos + B2B + Rutas + Antirrobo',
+    description: 'Acceso irrestricto a todos los módulos de la plataforma, incluyendo Ventas Corporativas B2B, Rutas de Distribución y Auditoría Antirrobo Fraud Guardian.',
+    color: '#7C3AED',
+    bg: '#FAF5FF',
+    border: '#E9D5FF',
+    moduleIds: CUADRE_ENV_ALL_ITEMS.map((item) => item.id)
+  }
+];
+

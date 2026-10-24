@@ -4,10 +4,11 @@ import { useCurrency } from '../context/CurrencyContext';
 import { paymentService } from '../services/paymentService';
 import { auditService } from '../services/auditService';
 import SendInvoiceModal from './SendInvoiceModal';
-import { IconX, IconCheck, IconCreditCard, IconPlus, IconRefresh, IconShield, IconClock } from './icons/FeatherIcons';
+import { IconX, IconCheck, IconCreditCard, IconPlus, IconRefresh, IconShield, IconClock, IconKey } from './icons/FeatherIcons';
+import { formatBusinessDateTime, formatBusinessDate } from '../utils/date.util';
 
 export default function UserDetailDrawer() {
-  const { isDrawerOpen, setIsDrawerOpen, drawerUser, showToast, fetchUsers, openModulesModal, handleToggleStatus, handleDeleteUser } = useUsers();
+  const { isDrawerOpen, setIsDrawerOpen, drawerUser, showToast, fetchUsers, openModulesModal, openResetPasswordModal, openImpersonateModal, handleToggleStatus, handleDeleteUser } = useUsers();
   const { format, formatMonthly, currency, activeConfig } = useCurrency();
   const [activeTab, setActiveTab] = useState('general'); // 'general' | 'projects' | 'billing'
   const [paymentsData, setPaymentsData] = useState({ payments: [], summary: null });
@@ -27,6 +28,29 @@ export default function UserDetailDrawer() {
     projectId: ''
   });
   const [submittingPayment, setSubmittingPayment] = useState(false);
+  const [copiedWhatsAppMsg, setCopiedWhatsAppMsg] = useState(false);
+
+  const handleShareWhatsAppFromDrawer = () => {
+    if (!drawerUser) return;
+    const displayName = drawerUser.fullName || drawerUser.userName || drawerUser.email || 'Cliente';
+    const compName = drawerUser.companyName || 'Tu Empresa';
+    const loginUrl = 'https://pos.cuadreenv.com';
+    const roleName = drawerUser.role === 'Admin' ? 'Administrador de Empresa' : (drawerUser.role || 'Usuario');
+    const personalModel = drawerUser.canCreateEmployees !== false ? 'Empresa con Empleados' : 'Usuario Único';
+
+    const msg = `¡Hola *${displayName}*! 👋\n\n` +
+      `Te compartimos el enlace y datos de acceso para tu empresa *${compName}* en *CuadreEnv SaaS*:\n\n` +
+      `🌐 *Enlace de Inicio:* ${loginUrl}\n` +
+      `👤 *Usuario:* ${drawerUser.email || drawerUser.userName}\n` +
+      `🏢 *Nivel / Perfil:* ${roleName} (${personalModel})\n` +
+      `🔑 *Contraseña:* (Si requieres una nueva clave, solicítala para generártela de inmediato).\n\n` +
+      `¡Estamos a tu orden para cualquier consulta! 🚀`;
+
+    navigator.clipboard.writeText(msg);
+    setCopiedWhatsAppMsg(true);
+    showToast('¡Datos de acceso copiados para WhatsApp!', 'success');
+    setTimeout(() => setCopiedWhatsAppMsg(false), 2500);
+  };
 
   const fetchAuditLogs = async () => {
     if (!drawerUser) return;
@@ -356,6 +380,74 @@ export default function UserDetailDrawer() {
               >
                 <span>🧩 Gestionar Módulos</span>
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (drawerUser) openResetPasswordModal(drawerUser);
+                }}
+                style={{
+                  background: 'rgba(245, 158, 11, 0.15)',
+                  color: '#D97706',
+                  border: '1px solid rgba(245, 158, 11, 0.35)',
+                  borderRadius: '7px',
+                  padding: '6px 12px',
+                  fontSize: '11.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px'
+                }}
+                title="Gestor Rápido de Contraseñas (SQL Server)"
+              >
+                <IconKey size={13} />
+                <span>🔑 Contraseña</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleShareWhatsAppFromDrawer}
+                style={{
+                  background: copiedWhatsAppMsg ? '#059669' : '#25D366',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '7px',
+                  padding: '6px 12px',
+                  fontSize: '11.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  boxShadow: '0 2px 6px rgba(37, 211, 102, 0.3)',
+                  transition: 'all 0.2s'
+                }}
+                title="Copiar datos de acceso formateados para WhatsApp"
+              >
+                <span>{copiedWhatsAppMsg ? '✅ ¡Copiado!' : '📲 WhatsApp'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (drawerUser) openImpersonateModal(drawerUser);
+                }}
+                style={{
+                  background: 'linear-gradient(135deg, #4F46E5 0%, #4338CA 100%)',
+                  color: '#ffffff',
+                  border: 'none',
+                  borderRadius: '7px',
+                  padding: '6px 12px',
+                  fontSize: '11.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  boxShadow: '0 2px 6px rgba(79, 70, 229, 0.3)'
+                }}
+                title="Iniciar sesión en CuadreEnv POS como este usuario (Login As)"
+              >
+                <span>👤 Login As</span>
+              </button>
             </div>
           </div>
 
@@ -446,6 +538,33 @@ export default function UserDetailDrawer() {
                     <div>
                       <strong style={{ color: 'var(--ink-faint)', display: 'block', fontSize: '11.5px' }}>Rol asignado</strong>
                       <span>{drawerUser.role}</span>
+                    </div>
+                    <div>
+                      <strong style={{ color: 'var(--ink-faint)', display: 'block', fontSize: '11.5px' }}>Modelo de Personal</strong>
+                      <span
+                        style={{
+                          fontSize: '11.5px',
+                          fontWeight: 700,
+                          padding: '2px 8px',
+                          borderRadius: '5px',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          background: drawerUser.canCreateEmployees === false || (drawerUser as any).CanCreateEmployees === 0 || (drawerUser as any).CanCreateEmployees === false
+                            ? '#F1F5F9'
+                            : '#DCFCE7',
+                          color: drawerUser.canCreateEmployees === false || (drawerUser as any).CanCreateEmployees === 0 || (drawerUser as any).CanCreateEmployees === false
+                            ? '#475569'
+                            : '#166534',
+                          border: drawerUser.canCreateEmployees === false || (drawerUser as any).CanCreateEmployees === 0 || (drawerUser as any).CanCreateEmployees === false
+                            ? '1px solid #CBD5E1'
+                            : '1px solid #BBF7D0'
+                        }}
+                      >
+                        {drawerUser.canCreateEmployees === false || (drawerUser as any).CanCreateEmployees === 0 || (drawerUser as any).CanCreateEmployees === false
+                          ? '👤 Usuario Único (Sin empleados)'
+                          : '👥 Empresa con Empleados (Puede registrar personal)'}
+                      </span>
                     </div>
                     <div>
                       <strong style={{ color: 'var(--ink-faint)', display: 'block', fontSize: '11.5px' }}>Superusuario</strong>
@@ -669,7 +788,7 @@ export default function UserDetailDrawer() {
                                   {log.actionLabel || log.action}
                                 </span>
                                 <span style={{ fontSize: '10.5px', color: '#94A3B8', fontFamily: 'JetBrains Mono' }}>
-                                  {new Date(log.timestamp).toLocaleDateString('es-DO', { hour: '2-digit', minute: '2-digit' })}
+                                  {formatBusinessDateTime(log.timestamp)}
                                 </span>
                               </div>
                               <div style={{ color: '#0F172A', fontWeight: 500, marginTop: '2px' }}>
@@ -734,7 +853,7 @@ export default function UserDetailDrawer() {
                             </span>
                           </div>
                           <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '3px' }}>
-                            Código: <span style={{ fontFamily: 'JetBrains Mono', color: '#4B3FDE' }}>{prj.projectId}</span> &bull; Asignado: {prj.assignedAt ? new Date(prj.assignedAt).toLocaleDateString('es-DO') : '2026-01-10'}
+                            Código: <span style={{ fontFamily: 'JetBrains Mono', color: '#4B3FDE' }}>{prj.projectId}</span> &bull; Asignado: {prj.assignedAt ? formatBusinessDate(prj.assignedAt) : '2026-01-10'}
                           </div>
                         </div>
 
@@ -1028,7 +1147,7 @@ export default function UserDetailDrawer() {
                             </div>
                           )}
                           <div style={{ fontSize: '11px', color: 'var(--ink-soft)', marginTop: '2px' }}>
-                            {new Date(p.paymentDate).toLocaleDateString('es-DO', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                            {formatBusinessDateTime(p.paymentDate)}
                           </div>
                         </div>
                         <div>

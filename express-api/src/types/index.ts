@@ -2,14 +2,25 @@ import { Request } from 'express';
 
 export interface AuthenticatedUser {
   id: number | string;
+  userId?: number | string;
+  sub?: string;
   name?: string;
   fullName?: string;
   email: string;
   role: string;
-  companyId?: number;
-  companyName?: string;
+  companyId?: number | null;
+  CompanyId?: number | null;
+  tenantId?: number | null;
+  TenantId?: number | null;
+  companyName?: string | null;
   isSuperAdmin?: boolean;
   isSuperUser?: boolean;
+  canCreateEmployees?: boolean;
+  modules?: string[];
+  allowedModules?: string[];
+  permissions?: string[];
+  Permissions?: string[];
+  PermissionsJson?: string;
 }
 
 export interface AuthenticatedRequest extends Request {
@@ -32,6 +43,7 @@ export interface UserDTO {
   email: string;
   phone?: string;
   active: boolean;
+  canCreateEmployees?: boolean;
   userType?: string;
   assignedProjects?: ProjectAssignment[];
   roles?: string[];

@@ -19,6 +19,7 @@ import {
   IconCreditCard,
   IconTrash
 } from '../components/icons/FeatherIcons';
+import { formatBusinessDate, formatBusinessTime, getBusinessDateString } from '../utils/date.util';
 
 export default function AuditLogsPage() {
   // Estado del bloqueo de seguridad: requiere verificación de credenciales
@@ -141,7 +142,7 @@ export default function AuditLogsPage() {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `registro_auditoria_${new Date().toISOString().split('T')[0]}.csv`);
+    link.setAttribute('download', `registro_auditoria_${getBusinessDateString()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -691,10 +692,10 @@ export default function AuditLogsPage() {
                     </td>
                     <td style={{ padding: '12px 18px', color: '#4B5563' }}>
                       <div style={{ fontSize: '12px', fontWeight: 600 }}>
-                        {new Date(log.timestamp).toLocaleDateString()}
+                        {formatBusinessDate(log.timestamp)}
                       </div>
                       <div style={{ fontSize: '11px', color: '#9CA3AF' }}>
-                        {new Date(log.timestamp).toLocaleTimeString()}
+                        {formatBusinessTime(log.timestamp)}
                       </div>
                     </td>
                     <td style={{ padding: '12px 18px', textAlign: 'center' }}>

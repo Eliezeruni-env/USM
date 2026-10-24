@@ -63,7 +63,9 @@ export interface UserContextType {
   setIsModalOpen: (open: boolean) => void;
   modalMode: 'create' | 'edit';
   currentUser: User | null;
-  openCreateModal: () => void;
+  initialUserData: any;
+  setInitialUserData: (data: any) => void;
+  openCreateModal: (initialData?: any) => void;
   openEditModal: (user: User) => void;
   isResetOpen: boolean;
   setIsResetOpen: (open: boolean) => void;
@@ -78,6 +80,11 @@ export interface UserContextType {
   userForModules: User | null;
   openModulesModal: (user: User) => void;
   closeModulesModal: () => void;
+  isImpersonateOpen: boolean;
+  setIsImpersonateOpen: (open: boolean) => void;
+  userToImpersonate: User | null;
+  openImpersonateModal: (user: User) => void;
+  closeImpersonateModal: () => void;
   toasts: ToastNotification[];
   showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
 }
@@ -152,6 +159,13 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const handleUserViewChange = (view: string) => {
     setUserView(view);
     setPage(1);
+    if (view === "active") {
+      setFilters((prev) => ({ ...prev, active: "Activo" }));
+    } else if (view === "inactive") {
+      setFilters((prev) => ({ ...prev, active: "Inactivo" }));
+    } else if (view === "deleted") {
+      setFilters((prev) => ({ ...prev, active: "Todos" }));
+    }
   };
 
   const fetchUsers = useCallback(async () => {
@@ -159,8 +173,16 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setLoading(true);
     setError(null);
     try {
-      const activeFilter =
-        userView === "active" ? true : userView === "inactive" ? false : null;
+      let activeFilter: boolean | null = null;
+      if (userView === "active") {
+        activeFilter = true;
+      } else if (userView === "inactive") {
+        activeFilter = false;
+      } else if (userView === "all") {
+        if (filters.active === "Activo") activeFilter = true;
+        else if (filters.active === "Inactivo") activeFilter = false;
+        else activeFilter = null;
+      }
 
       const params: Record<string, any> = {
         page,
@@ -252,13 +274,22 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const handleFilterChange = (name: string, value: any) => {
     setFilters((prev) => ({ ...prev, [name]: value }));
     setPage(1);
+    if (name === "active") {
+      if (value === "Activo") {
+        setUserView("active");
+      } else if (value === "Inactivo") {
+        setUserView("inactive");
+      } else if (value === "Todos" && userView !== "deleted") {
+        setUserView("all");
+      }
+    }
   };
 
   const handleClearFilters = () => {
     setFilters({
       q: "",
       role: "Todos los roles",
-      active: "Todos",
+      active: userView === "inactive" ? "Inactivo" : userView === "active" ? "Activo" : "Todos",
       companyId: "Todas",
       projectId: "Todos",
     });
@@ -336,7 +367,10 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   };
 
-  const openCreateModal = () => {
+  const [initialUserData, setInitialUserData] = useState<any>(null);
+
+  const openCreateModal = (initialData?: any) => {
+    setInitialUserData(initialData || null);
     setModalMode("create");
     setCurrentUser(null);
     setIsModalOpen(true);
@@ -369,6 +403,19 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const closeModulesModal = () => {
     setIsModulesModalOpen(false);
     setUserForModules(null);
+  };
+
+  const [isImpersonateOpen, setIsImpersonateOpen] = useState(false);
+  const [userToImpersonate, setUserToImpersonate] = useState<User | null>(null);
+
+  const openImpersonateModal = (user: User) => {
+    setUserToImpersonate(user);
+    setIsImpersonateOpen(true);
+  };
+
+  const closeImpersonateModal = () => {
+    setIsImpersonateOpen(false);
+    setUserToImpersonate(null);
   };
 
   return (
@@ -411,6 +458,8 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         currentUser,
         openCreateModal,
         openEditModal,
+        initialUserData,
+        setInitialUserData,
         isResetOpen,
         setIsResetOpen,
         userToReset,
@@ -424,6 +473,11 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         userForModules,
         openModulesModal,
         closeModulesModal,
+        isImpersonateOpen,
+        setIsImpersonateOpen,
+        userToImpersonate,
+        openImpersonateModal,
+        closeImpersonateModal,
         toasts,
         showToast,
       }}

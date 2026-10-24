@@ -142,6 +142,24 @@ export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
         moduleCode: "customers",
         description: "Directorio de clientes, RNC/Cédula, contacto y condiciones de pago",
         section: "Operaciones Comerciales"
+      },
+      {
+        id: "sales-corporate",
+        name: "Ventas Corporativas & Líneas de Crédito",
+        route: "/sales/corporate",
+        icon: "cil-briefcase",
+        moduleCode: "sales.corporate",
+        description: "Gestión de clientes empresa con RNC fiscal, límites de crédito, plazos a 15/30/60 días y facturas NCF B01",
+        section: "Operaciones Comerciales"
+      },
+      {
+        id: "sales-distribution",
+        name: "Rutas de Distribución y Venta al Paso",
+        route: "/sales/distribution",
+        icon: "cil-truck",
+        moduleCode: "sales.distribution",
+        description: "Despacho de camiones de reparto, hojas de carga, ventas itinerantes a colmados y liquidación a caja",
+        section: "Operaciones Comerciales"
       }
     ]
   },
@@ -218,6 +236,15 @@ export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
         icon: "cil-settings",
         moduleCode: "inventory",
         description: "Familias de productos, marcas, unidades de medida y tipos de artículo",
+        section: "Inventario & Almacenes"
+      },
+      {
+        id: "products-detail-sales",
+        name: "Venta Fraccionada y Menudeo en POS",
+        route: "/products/detail-sales",
+        icon: "cil-balance-scale",
+        moduleCode: "products.detail_sales",
+        description: "Despacho por valor en dinero (RD$ 10, RD$ 25, RD$ 50) o por fracciones de medida (libras, kilos)",
         section: "Inventario & Almacenes"
       }
     ]
@@ -342,6 +369,30 @@ export const SAAS_MODULES: SaasModule[] = [
     description: 'Punto de Venta (POS), facturación rápida, ventas móviles, cotizaciones y servicios.',
     actions: ['view', 'create', 'edit', 'delete', 'export'],
     routes: ['/sales', '/sales/quick-sale', '/mobile', '/services']
+  },
+  {
+    code: 'sales.corporate',
+    name: 'Ventas Corporativas & Líneas de Crédito',
+    category: 'Comercial',
+    description: 'Gestión de clientes empresa con RNC fiscal, límites de crédito, plazos a 15/30/60 días y emisión de facturas con NCF B01 (Crédito Fiscal).',
+    actions: ['view', 'create', 'edit', 'delete', 'approve', 'export'],
+    routes: ['/sales/corporate', '/sales/corporate-orders']
+  },
+  {
+    code: 'sales.distribution',
+    name: 'Rutas de Distribución y Venta al Paso',
+    category: 'Comercial',
+    description: 'Despacho de camiones de reparto, hojas de carga desde almacén central, ventas itinerantes a colmados y liquidación automática de efectivo/mercancía devuelta a caja.',
+    actions: ['view', 'create', 'edit', 'delete', 'approve', 'export'],
+    routes: ['/sales/distribution', '/sales/routes']
+  },
+  {
+    code: 'products.detail_sales',
+    name: 'Venta Fraccionada y Menudeo en POS',
+    category: 'Operaciones',
+    description: 'Habilita el despacho por pesos en dinero (RD$ 10, RD$ 25, RD$ 50) o por fracciones de medida (libras, kilos) desde sacos y empaques grandes.',
+    actions: ['view', 'create', 'edit'],
+    routes: ['/pos', '/sales/quick-sale', '/products/detail-sales']
   },
   {
     code: 'cashregister',

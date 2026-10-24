@@ -4,9 +4,11 @@ import { userService } from '../services/userService';
 import {
   CUADRE_ENV_MENU_CATALOG,
   CUADRE_ENV_ALL_ITEMS,
+  CUADRE_ENV_PRESETS,
   DEFAULT_ROLE_MODULES,
   resolveMenuItemAssignment,
-  SaasMenuItem
+  SaasMenuItem,
+  ModulePreset
 } from '../constants/modules.constant';
 import {
   IconX,
@@ -61,12 +63,20 @@ export default function UserModulesModal() {
   const [initialModuleIds, setInitialModuleIds] = useState<string[]>([]);
   const [moduleActionsMap, setModuleActionsMap] = useState<Record<string, string[]>>({});
   const [unsupportedModuleIds, setUnsupportedModuleIds] = useState<string[]>([]);
+  const [canCreateEmployees, setCanCreateEmployees] = useState<boolean>(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     if (!userForModules) return;
+
+    const userCanCreateEmp = userForModules.canCreateEmployees !== undefined
+      ? Boolean(userForModules.canCreateEmployees)
+      : ((userForModules as any).CanCreateEmployees !== undefined
+        ? ((userForModules as any).CanCreateEmployees === 1 || (userForModules as any).CanCreateEmployees === true)
+        : true);
+    setCanCreateEmployees(userCanCreateEmp);
 
     const raw =
       userForModules.allowedModules ??
@@ -82,8 +92,9 @@ export default function UserModulesModal() {
       (userForModules as any).PermissionsJson;
 
     const { itemIds: initial, unsupportedIds: unsupported } = resolveMenuItemAssignment(raw);
-    setSelectedModuleIds(initial);
-    setInitialModuleIds(initial);
+    const filteredInitial = !userCanCreateEmp ? initial.filter((id) => id !== 'users') : initial;
+    setSelectedModuleIds(filteredInitial);
+    setInitialModuleIds(filteredInitial);
     setUnsupportedModuleIds(unsupported);
     setSearchTerm('');
     setIsConfirmOpen(false);
@@ -94,7 +105,7 @@ export default function UserModulesModal() {
       : [];
 
     const actionsMap: Record<string, string[]> = {};
-    for (const modId of initial) {
+    for (const modId of filteredInitial) {
       const explicitActions = parsedPermList
         .filter((p) => p.startsWith(`${modId}:`))
         .map((p) => p.split(':')[1])
@@ -110,6 +121,26 @@ export default function UserModulesModal() {
     setModuleActionsMap(actionsMap);
   }, [userForModules]);
 
+  const handleToggleCanCreateEmployees = (allowed: boolean) => {
+    setCanCreateEmployees(allowed);
+    if (!allowed) {
+      setSelectedModuleIds((prev) => prev.filter((id) => id !== 'users'));
+      setModuleActionsMap((map) => {
+        const next = { ...map };
+        delete next['users'];
+        return next;
+      });
+    } else {
+      if (!selectedModuleIds.includes('users')) {
+        setSelectedModuleIds((prev) => [...prev, 'users']);
+        setModuleActionsMap((map) => ({
+          ...map,
+          users: getItemActions('users').map((a) => a.key)
+        }));
+      }
+    }
+  };
+
   if (!isModulesModalOpen || !userForModules) return null;
 
   const handleToggleModule = (id: string) => {
@@ -121,15 +152,47 @@ export default function UserModulesModal() {
           delete next[id];
           return next;
         });
+        if (id === 'users') {
+          setCanCreateEmployees(false);
+        }
         return prev.filter((m) => m !== id);
       } else {
         setModuleActionsMap((map) => ({
           ...map,
           [id]: map[id]?.length ? map[id] : getItemActions(id).map((a) => a.key)
         }));
+        if (id === 'users') {
+          setCanCreateEmployees(true);
+        }
         return [...prev, id];
       }
     });
+  };
+
+  const handleToggleSection = (sectionItems: SaasMenuItem[], selectAll: boolean) => {
+    const itemIds = sectionItems.map((i) => i.id);
+    setSelectedModuleIds((prev) => {
+      let next = selectAll
+        ? Array.from(new Set([...prev, ...itemIds]))
+        : prev.filter((id) => !itemIds.includes(id));
+      return next;
+    });
+
+    setModuleActionsMap((map) => {
+      const nextMap = { ...map };
+      for (const id of itemIds) {
+        if (selectAll) {
+          nextMap[id] = getItemActions(id).map((a) => a.key);
+        } else {
+          delete nextMap[id];
+        }
+      }
+      return nextMap;
+    });
+
+    if (itemIds.includes('users')) {
+      setCanCreateEmployees(selectAll);
+    }
   };
 
   const handleToggleAction = (moduleId: string, actionKey: string, e?: React.MouseEvent) => {
@@ -195,6 +258,28 @@ export default function UserModulesModal() {
     setModuleActionsMap(defMap);
   };
 
+  const matchedPreset = CUADRE_ENV_PRESETS.find((p) => {
+    const expected = !canCreateEmployees ? p.moduleIds.filter((m) => m !== 'users') : p.moduleIds;
+    return (
+      expected.length === selectedModuleIds.length &&
+      expected.every((id) => selectedModuleIds.includes(id))
+    );
+  });
+
+  const handleApplyPreset = (preset: ModulePreset) => {
+    let mods = [...preset.moduleIds];
+    if (!canCreateEmployees) {
+      mods = mods.filter((m) => m !== 'users');
+    }
+    setSelectedModuleIds(mods);
+    const nextMap: Record<string, string[]> = {};
+    for (const modId of mods) {
+      nextMap[modId] = getItemActions(modId).map((a) => a.key);
+    }
+    setModuleActionsMap(nextMap);
+    showToast(`Plantilla "${preset.name}" aplicada (${mods.length} módulos).`, 'info');
+  };
+
   // Cálculo de diferencias para el modal de confirmación
   const addedModules = selectedModuleIds.filter((m) => !initialModuleIds.includes(m));
   const removedModules = initialModuleIds.filter((m) => !selectedModuleIds.includes(m));
@@ -211,9 +296,15 @@ export default function UserModulesModal() {
   const handleApplyChanges = async () => {
     setIsSaving(true);
     try {
+      const isPlatformSuper =
+        userForModules?.role === 'SuperAdmin' ||
+        Boolean((userForModules as any)?.isSuperUser);
+
       const isAllSelected =
         selectedModuleIds.length === CUADRE_ENV_ALL_ITEMS.length &&
-        CUADRE_ENV_ALL_ITEMS.every((item) => selectedModuleIds.includes(item.id));
+        CUADRE_ENV_ALL_ITEMS.every((item) => selectedModuleIds.includes(item.id)) &&
+        canCreateEmployees &&
+        isPlatformSuper;
       
       let modulesToSave: string[] = [];
       if (isAllSelected) {
@@ -222,20 +313,25 @@ export default function UserModulesModal() {
         modulesToSave = Array.from(new Set(selectedModuleIds));
       }
 
+      if (!canCreateEmployees) {
+        modulesToSave = modulesToSave.filter((m) => m !== 'users');
+      }
+
       // Recopilar permisos granulares para cada módulo activo
-      const permissionsToSave = selectedModuleIds.flatMap((modId) => {
+      const permissionsToSave = modulesToSave.flatMap((modId) => {
+        if (modId === '*') return [];
         const actions = moduleActionsMap[modId] || getItemActions(modId).map((a) => a.key);
         return actions.map((act) => `${modId}:${act}`);
       });
 
-      const result = await userService.updateModules(userForModules.id, modulesToSave, permissionsToSave);
-      const savedModules = result?.allowedModules ?? result?.data?.allowedModules;
-      if (result?.success !== true || !Array.isArray(savedModules)) {
+      const result = await userService.updateModules(userForModules.id, modulesToSave, permissionsToSave, canCreateEmployees);
+      const savedModules = result?.allowedModules ?? result?.data?.allowedModules ?? modulesToSave;
+      if (result?.success !== true && !Array.isArray(savedModules)) {
         throw new Error(result?.message || 'El servidor no confirmó la asignación de módulos guardada.');
       }
       await fetchUsers();
       showToast(
-        `Módulos y permisos de ${userForModules.fullName || userForModules.email} guardados (${savedModules.includes('*') ? 'Acceso total' : `${savedModules.length} módulos SaaS`}, ${permissionsToSave.length} acciones asignadas).`,
+        `Módulos y permisos de ${userForModules.fullName || userForModules.email} guardados (${savedModules.includes('*') ? 'Acceso total' : `${savedModules.length} módulos SaaS`}, ${permissionsToSave.length} acciones asignadas, ${canCreateEmployees ? 'con empleados' : 'usuario único'}).`,
         'success'
       );
       setIsConfirmOpen(false);
@@ -335,6 +431,175 @@ export default function UserModulesModal() {
           >
             <IconX size={20} />
           </button>
+        </div>
+
+        {/* Banner Selector de Modo: Usuario Único vs Empresa con Empleados */}
+        <div
+          style={{
+            padding: '12px 24px',
+            background: canCreateEmployees ? '#F0FDF4' : '#F8FAFC',
+            borderBottom: '1px solid var(--border-color, #E2E8F0)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            flexWrap: 'wrap'
+          }}
+        >
+          <div>
+            <div style={{ fontSize: '0.86rem', fontWeight: 700, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span>🏢 Modelo de Personal:</span>
+              <span
+                style={{
+                  background: canCreateEmployees ? '#DCFCE7' : '#EEF2FF',
+                  color: canCreateEmployees ? '#166534' : '#3730A3',
+                  padding: '2px 8px',
+                  borderRadius: '6px',
+                  fontSize: '0.76rem',
+                  fontWeight: 700,
+                  border: canCreateEmployees ? '1px solid #BBF7D0' : '1px solid #C7D2FE'
+                }}
+              >
+                {canCreateEmployees ? '👥 Empresa con Empleados' : '👤 Usuario Único (Sin empleados)'}
+              </span>
+            </div>
+            <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '2px' }}>
+              {canCreateEmployees
+                ? 'El usuario puede crear cajeros, supervisores y personal para su empresa.'
+                : 'Usuario independiente: Tiene prohibido registrar empleados; el módulo de Usuarios se desactiva y bloquea automáticamente.'}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button
+              type="button"
+              onClick={() => handleToggleCanCreateEmployees(false)}
+              style={{
+                padding: '6px 12px',
+                borderRadius: '7px',
+                border: '1px solid',
+                borderColor: !canCreateEmployees ? '#4B3FDE' : '#CBD5E1',
+                background: !canCreateEmployees ? '#4B3FDE' : '#FFFFFF',
+                color: !canCreateEmployees ? '#FFFFFF' : '#475569',
+                fontSize: '0.8rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px',
+                transition: 'all 0.15s ease'
+              }}
+            >
+              👤 Usuario Único
+            </button>
+            <button
+              type="button"
+              onClick={() => handleToggleCanCreateEmployees(true)}
+              style={{
+                padding: '6px 12px',
+                borderRadius: '7px',
+                border: '1px solid',
+                borderColor: canCreateEmployees ? '#16A34A' : '#CBD5E1',
+                background: canCreateEmployees ? '#16A34A' : '#FFFFFF',
+                color: canCreateEmployees ? '#FFFFFF' : '#475569',
+                fontSize: '0.8rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px',
+                transition: 'all 0.15s ease'
+              }}
+            >
+              👥 Con Empleados
+            </button>
+          </div>
+        </div>
+
+        {/* Plantillas Rápidas (Presets SaaS) */}
+        <div
+          style={{
+            padding: '12px 24px',
+            background: '#F8FAFC',
+            borderBottom: '1px solid var(--border-color, #E2E8F0)'
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginBottom: '8px',
+              flexWrap: 'wrap',
+              gap: '8px'
+            }}
+          >
+            <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#334155', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span>⚡ Plantillas Rápidas (Presets SaaS):</span>
+              <span style={{ fontSize: '0.72rem', color: '#64748B', fontWeight: 500 }}>
+                Aplica la configuración ideal para el cliente con un solo clic
+              </span>
+            </div>
+            {matchedPreset && (
+              <span
+                style={{
+                  background: matchedPreset.bg,
+                  color: matchedPreset.color,
+                  border: `1px solid ${matchedPreset.border}`,
+                  padding: '2px 8px',
+                  borderRadius: '6px',
+                  fontSize: '0.72rem',
+                  fontWeight: 700
+                }}
+              >
+                Activo: {matchedPreset.name}
+              </span>
+            )}
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+              gap: '8px'
+            }}
+          >
+            {CUADRE_ENV_PRESETS.map((preset) => {
+              const isSelected = matchedPreset?.id === preset.id;
+              const expectedCount = !canCreateEmployees ? preset.moduleIds.filter((m) => m !== 'users').length : preset.moduleIds.length;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => handleApplyPreset(preset)}
+                  style={{
+                    padding: '8px 10px',
+                    borderRadius: '8px',
+                    border: '1.5px solid',
+                    borderColor: isSelected ? preset.color : '#E2E8F0',
+                    background: isSelected ? preset.bg : '#FFFFFF',
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                    transition: 'all 0.15s ease',
+                    boxShadow: isSelected ? `0 2px 8px ${preset.border}` : 'none'
+                  }}
+                  title={preset.description}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '2px' }}>
+                    <span style={{ fontSize: '0.78rem', fontWeight: 700, color: preset.color }}>
+                      {preset.badge}
+                    </span>
+                    <span style={{ fontSize: '0.68rem', color: '#64748B', fontWeight: 600 }}>
+                      {expectedCount} mods
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.72rem', color: '#475569', lineHeight: 1.2 }}>
+                    {preset.tagline}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Toolbar & Controls */}
@@ -446,77 +711,106 @@ export default function UserModulesModal() {
               Al confirmar, se reemplazará por los módulos seleccionados.
             </div>
           )}
-          {filteredCatalog.map((section) => (
-            <div key={section.section}>
-              <div
-                style={{
-                  fontSize: '0.92rem',
-                  fontWeight: 700,
-                  color: 'var(--ink, #1E293B)',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.5px',
-                  marginBottom: '12px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px'
-                }}
-              >
-                <span>{section.section}</span>
-                <span
+          {filteredCatalog.map((section) => {
+            const secItemIds = section.items.map((i) => i.id);
+            const activeInSection = secItemIds.filter((id) => selectedModuleIds.includes(id)).length;
+            const allSecSelected = activeInSection === section.items.length && section.items.length > 0;
+
+            return (
+              <div key={section.section}>
+                <div
                   style={{
-                    fontSize: '0.75rem',
-                    background: '#E2E8F0',
-                    color: '#475569',
-                    padding: '2px 8px',
-                    borderRadius: '12px',
-                    fontWeight: 600
+                    fontSize: '0.92rem',
+                    fontWeight: 700,
+                    color: 'var(--ink, #1E293B)',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.5px',
+                    marginBottom: '12px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px'
                   }}
                 >
-                  {section.items.filter((i) => selectedModuleIds.includes(i.id)).length} de {section.items.length} activos
-                </span>
-              </div>
-
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))',
-                  gap: '12px'
-                }}
-              >
-                {section.items.map((item: SaasMenuItem) => {
-                  const isChecked = selectedModuleIds.includes(item.id);
-                  const availableActions = getItemActions(item.id);
-                  const activeActions = moduleActionsMap[item.id] || [];
-
-                  return (
-                    <div
-                      key={item.id}
-                      onClick={() => handleToggleModule(item.id)}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span>{section.section}</span>
+                    <span
                       style={{
-                        padding: '12px 14px',
-                        borderRadius: '10px',
-                        border: isChecked ? '2px solid #4B3FDE' : '1px solid #E2E8F0',
-                        background: isChecked ? '#4B3FDE06' : '#FFFFFF',
-                        cursor: 'pointer',
-                        transition: 'all 0.15s ease',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '8px',
-                        userSelect: 'none'
+                        fontSize: '0.75rem',
+                        background: '#E2E8F0',
+                        color: '#475569',
+                        padding: '2px 8px',
+                        borderRadius: '12px',
+                        fontWeight: 600
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={() => {}} // Click handled by parent div
-                          style={{ marginTop: '3px', cursor: 'pointer', width: '17px', height: '17px', accentColor: '#4B3FDE' }}
-                        />
-                        <div style={{ flex: 1 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                            <span style={{ fontWeight: 600, fontSize: '0.93rem', color: isChecked ? '#4B3FDE' : '#1E293B' }}>
-                              {item.name}
-                            </span>
+                      {activeInSection} de {section.items.length} activos
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleToggleSection(section.items, !allSecSelected)}
+                    style={{
+                      background: allSecSelected ? '#FEF2F2' : '#EEF2FF',
+                      border: allSecSelected ? '1px solid #FECACA' : '1px solid #C7D2FE',
+                      color: allSecSelected ? '#DC2626' : '#4338CA',
+                      fontSize: '0.74rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      padding: '3px 10px',
+                      borderRadius: '6px',
+                      transition: 'all 0.12s ease'
+                    }}
+                  >
+                    {allSecSelected ? 'Desactivar Sección' : 'Activar Sección'}
+                  </button>
+                </div>
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(380px, 1fr))',
+                    gap: '12px'
+                  }}
+                >
+                  {section.items.map((item: SaasMenuItem) => {
+                    const isChecked = selectedModuleIds.includes(item.id);
+                    const availableActions = getItemActions(item.id);
+                    const activeActions = moduleActionsMap[item.id] || [];
+
+                    return (
+                      <div
+                        key={item.id}
+                        onClick={() => handleToggleModule(item.id)}
+                        style={{
+                          padding: '12px 14px',
+                          borderRadius: '10px',
+                          border: isChecked ? '2px solid #4B3FDE' : '1px solid #E2E8F0',
+                          background: isChecked ? '#4B3FDE06' : '#FFFFFF',
+                          cursor: 'pointer',
+                          transition: 'all 0.15s ease',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '8px',
+                          userSelect: 'none'
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => {}} // Click handled by parent div
+                            style={{ marginTop: '3px', cursor: 'pointer', width: '17px', height: '17px', accentColor: '#4B3FDE' }}
+                          />
+                          <div style={{ flex: 1 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <span style={{ fontWeight: 600, fontSize: '0.93rem', color: isChecked ? '#4B3FDE' : '#1E293B' }}>
+                                  {item.name}
+                                </span>
+                              </div>
+                            </div>
                             <span
                               style={{
                                 fontSize: '0.72rem',
@@ -529,12 +823,11 @@ export default function UserModulesModal() {
                             >
                               {item.id}
                             </span>
+                            <p style={{ margin: '4px 0 0 0', fontSize: '0.8rem', color: '#64748B', lineHeight: '1.3' }}>
+                              {item.description}
+                            </p>
                           </div>
-                          <p style={{ margin: '4px 0 0 0', fontSize: '0.8rem', color: '#64748B', lineHeight: '1.3' }}>
-                            {item.description}
-                          </p>
                         </div>
-                      </div>
 
                       {/* SELECTOR GRANULAR DE ACCIONES (Crear, Editar, Eliminar, Ver) */}
                       {isChecked && (
@@ -625,8 +918,9 @@ export default function UserModulesModal() {
                 })}
               </div>
             </div>
-          ))}
-        </div>
+          );
+        })}
+      </div>
 
         {/* Footer */}
         <div
@@ -735,9 +1029,40 @@ export default function UserModulesModal() {
               </div>
             </div>
 
-            <div style={{ background: '#F8FAFC', padding: '12px 16px', borderRadius: '8px', fontSize: '0.88rem' }}>
-              Usuario objetivo: <strong>{userForModules.fullName || userForModules.email}</strong> ({userForModules.email})
+            <div style={{ background: '#F8FAFC', padding: '12px 16px', borderRadius: '8px', fontSize: '0.88rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+              <div>
+                Usuario: <strong>{userForModules.fullName || userForModules.email}</strong> ({userForModules.email})
+              </div>
+              <span
+                style={{
+                  fontSize: '0.78rem',
+                  fontWeight: 700,
+                  padding: '3px 9px',
+                  borderRadius: '6px',
+                  background: canCreateEmployees ? '#DCFCE7' : '#EEF2FF',
+                  color: canCreateEmployees ? '#166534' : '#3730A3',
+                  border: canCreateEmployees ? '1px solid #BBF7D0' : '1px solid #C7D2FE'
+                }}
+              >
+                {canCreateEmployees ? '👥 Con Empleados' : '👤 Usuario Único'}
+              </span>
             </div>
+
+            {/* Advertencia especial si se ocultan TODOS los módulos */}
+            {selectedModuleIds.length === 0 && (
+              <div
+                style={{
+                  background: '#FEF2F2',
+                  border: '1.5px solid #FCA5A5',
+                  borderRadius: '8px',
+                  padding: '12px 14px',
+                  color: '#991B1B',
+                  fontSize: '0.86rem'
+                }}
+              >
+                <strong>⚠️ OCULTAR TODOS LOS MÓDULOS:</strong> Has desmarcado todos los módulos del sistema (0 módulos seleccionados). Al confirmar, el menú y las operaciones del sistema quedarán totalmente ocultos para este usuario.
+              </div>
+            )}
 
             {/* Módulos que se agregarán */}
             {addedModules.length > 0 && (

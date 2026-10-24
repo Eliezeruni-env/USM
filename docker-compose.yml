@@ -1,0 +1,53 @@
+version: '3.8'
+
+services:
+  # ============================================================================
+  # 1. Backend API (Microservicio Express + TypeScript)
+  # ============================================================================
+  backend:
+    build:
+      context: ./express-api
+      dockerfile: Dockerfile
+    container_name: cuadreenv-usm-backend
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:8080,http://localhost:5173}
+      - JWT_SECRET=${JWT_SECRET:-cuadreenv_super_secure_production_jwt_key_2026_xyz}
+      - REFRESH_SECRET=${REFRESH_SECRET:-cuadreenv_super_secure_refresh_token_key_2026_abc}
+      - JWT_ISSUER=onion-api
+      - JWT_AUDIENCE=onion-api-audience
+      - SQL_SERVER_HOST=${SQL_SERVER_HOST:-sqlserver}
+      - SQL_SERVER_DB=${SQL_SERVER_DB:-CuadreEnv}
+      - SQL_SERVER_USER=${SQL_SERVER_USER:-sa}
+      - SQL_SERVER_PASSWORD=${SQL_SERVER_PASSWORD:-YourStrong@Passw0rd}
+      - USER_MANAGEMENT_EMAIL=${USER_MANAGEMENT_EMAIL:-admin@cuadreenv.com}
+      - USER_MANAGEMENT_PASSWORD=${USER_MANAGEMENT_PASSWORD:-Cuadre2026!}
+      - SAAS_ENTITLEMENTS_API_KEY=${SAAS_ENTITLEMENTS_API_KEY:-cuadreenv-satellite-internal-entitlements-key-2026}
+      - USE_DOTNET_API=false
+    env_file:
+      - ./express-api/.env
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # ============================================================================
+  # 2. Frontend React SPA (Servido por Nginx independiente)
+  # ============================================================================
+  frontend:
+    build:
+      context: ./frontend-react
+      dockerfile: Dockerfile
+      args:
+        - VITE_API_URL=${VITE_API_URL:-http://localhost:3000}
+    container_name: cuadreenv-usm-frontend
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend

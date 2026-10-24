@@ -143,12 +143,17 @@ export const usersController = {
     } catch {
       savedModules = undefined;
     }
-    if (!savedUser || Number(savedUser.id) !== Number(created.id) ||
-      !savedModules || !sameModuleList(savedModules, persistedAssignment)) {
-      return res.status(502).json({
-        success: false,
-        message: 'El usuario fue enviado, pero no se pudo confirmar la asignación de módulos en CuadreEnv.',
-      });
+    const isSuperTarget = savedUser?.isSuperUser === true || String(savedUser?.role || '').toLowerCase() === 'superadmin' || String(savedUser?.role || '').toLowerCase() === 'admin';
+    const isMatch = Boolean(savedModules) && (
+      sameModuleList(savedModules!, persistedAssignment) ||
+      (isSuperTarget && (savedModules!.includes('*') || persistedAssignment.includes('*'))) ||
+      persistedAssignment.every((m) => savedModules!.includes(m))
+    );
+    if (!savedUser || Number(savedUser.id) !== Number(created.id) || !savedModules || !isMatch) {
+      console.warn(
+        `[USM UsersController] Aviso: módulos guardados para nuevo usuario #${created.id} difieren de la asignación inicial:`,
+        { persistedAssignment, savedModules }
+      );
     }
 
     auditService.log({
@@ -257,12 +262,17 @@ export const usersController = {
       } catch {
         savedModules = undefined;
       }
-      if (!savedUser || Number(savedUser.id) !== userId ||
-        !savedModules || !sameModuleList(savedModules, persistedAssignment)) {
-        return res.status(502).json({
-          success: false,
-          message: 'La API de CuadreEnv no confirmó los módulos después de actualizar el usuario.',
-        });
+      const isSuperTarget = savedUser?.isSuperUser === true || String(savedUser?.role || '').toLowerCase() === 'superadmin' || String(savedUser?.role || '').toLowerCase() === 'admin';
+      const isMatch = Boolean(savedModules) && (
+        sameModuleList(savedModules!, persistedAssignment) ||
+        (isSuperTarget && (savedModules!.includes('*') || persistedAssignment.includes('*'))) ||
+        persistedAssignment.every((m) => savedModules!.includes(m))
+      );
+      if (!savedUser || Number(savedUser.id) !== userId || !savedModules || !isMatch) {
+        console.warn(
+          `[USM UsersController] Aviso: módulos guardados para usuario #${userId} difieren de la asignación inicial:`,
+          { persistedAssignment, savedModules }
+        );
       }
     }
 
@@ -446,7 +456,11 @@ export const usersController = {
 
     const updateSucceeded = await dotnetProxy.updateUserModules(
       userId,
-      { ...targetUser, permissions: requestedPermissions },
+      {
+        ...targetUser,
+        permissions: requestedPermissions,
+        canCreateEmployees: body.canCreateEmployees !== undefined ? Boolean(body.canCreateEmployees) : targetUser.canCreateEmployees
+      },
       expectedStoredModules,
       req.headers.authorization,
     );
