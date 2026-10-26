@@ -74,9 +74,9 @@ const persisted = toPersistedModuleCodes([
   'products-detail-sales',
   'cashregister'
 ]);
-assert.ok(persisted.includes('sales.corporate'));
-assert.ok(persisted.includes('sales.distribution'));
-assert.ok(persisted.includes('products.detail_sales'));
+assert.ok(persisted.includes('sales-corporate'));
+assert.ok(persisted.includes('sales-distribution'));
+assert.ok(persisted.includes('products-detail-sales'));
 assert.ok(persisted.includes('cash-register'));
 console.log('✓ 3. parseRequestedModules y toPersistedModuleCodes normalizan y validan exitosamente.');
 

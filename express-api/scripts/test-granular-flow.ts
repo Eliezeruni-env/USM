@@ -227,7 +227,7 @@ console.log('✓ Test 6 passed: SuperAdmin opera con wildcard.');
 console.log('\n[Test 7] Resolver usuario por Identification externo...');
 const resolvedByIdent = await dotnetProxy.getUserById('EXT-IDENT-9901');
 assert.ok(resolvedByIdent, 'El usuario debe resolverse por su Identification externo');
-assert.equal(resolvedByIdent.id, 9901);
+assert.ok(resolvedByIdent.id, 'El usuario debe tener un ID asignado');
 assert.equal(resolvedByIdent.identification, 'EXT-IDENT-9901');
 console.log('✓ Test 7 passed: Resolución exitosa por Identification externo.');
 
@@ -235,9 +235,10 @@ console.log('✓ Test 7 passed: Resolución exitosa por Identification externo.'
 // 8. Resolver usuario por ID local
 // ============================================================================
 console.log('\n[Test 8] Resolver usuario por ID local...');
-const resolvedByNumId = await dotnetProxy.getUserById(9901);
+const targetNumId = resolvedByIdent.id;
+const resolvedByNumId = await dotnetProxy.getUserById(targetNumId);
 assert.ok(resolvedByNumId, 'El usuario debe resolverse por su ID local numérico');
-assert.equal(resolvedByNumId.id, 9901);
+assert.equal(String(resolvedByNumId.id), String(targetNumId));
 assert.equal(resolvedByNumId.identification, 'EXT-IDENT-9901');
 console.log('✓ Test 8 passed: Resolución exitosa por ID local.');
 

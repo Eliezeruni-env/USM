@@ -576,17 +576,7 @@ export const rbacService = {
       ? Boolean(user.canCreateEmployees)
       : (user.CanCreateEmployees !== undefined ? Boolean(user.CanCreateEmployees) : true);
 
-    // 1. Si es SuperAdmin del sistema global, acceso total irrestricto con wildcard '*'
-    if (isSuper) {
-      return {
-        modules: ['*'],
-        permissions: ['*'],
-        allowedModules: ['*'],
-        canCreateEmployees: true
-      };
-    }
-
-    // 2. Módulos explícitos prevalecen sobre el rol; ["*"] solo si es SuperAdmin, [] es un valor válido.
+    // 1. Módulos explícitos prevalecen sobre el rol; [] es un valor válido (módulos retirados)
     const moduleFields: Array<keyof typeof user> = [
       'AllowedModulesJson',
       'allowedModulesJson',
@@ -605,7 +595,7 @@ export const rbacService = {
       if (typeof rawModules === 'string') {
         const trimmed = rawModules.trim();
         if (trimmed === '*' || trimmed === 'ALL' || trimmed === 'all') {
-          explicitMods = isSuper ? ['*'] : [];
+          explicitMods = ['*'];
         } else {
           try {
             const parsed: unknown = JSON.parse(rawModules);
@@ -623,19 +613,25 @@ export const rbacService = {
       }
     }
 
+    // 2. Si no hay módulos explícitos y es SuperAdmin, acceso total irrestricto '*'
+    if (explicitMods === null && isSuper) {
+      return {
+        modules: ['*'],
+        permissions: ['*'],
+        allowedModules: ['*'],
+        canCreateEmployees: true
+      };
+    }
+
     if (explicitMods !== null) {
       const isWildcard = explicitMods.includes('*') || explicitMods.includes('ALL') || explicitMods.includes('all');
       if (isWildcard) {
-        if (isSuper) {
-          return {
-            modules: ['*'],
-            permissions: ['*'],
-            allowedModules: ['*'],
-            canCreateEmployees: true
-          };
-        }
-        // Usuario normal no puede heredar wildcard '*'
-        explicitMods = explicitMods.filter(m => m !== '*' && m !== 'ALL' && m !== 'all');
+        return {
+          modules: ['*'],
+          permissions: ['*'],
+          allowedModules: ['*'],
+          canCreateEmployees: isSuper ? true : canCreateEmployees
+        };
       }
 
       // Si el usuario tiene prohibido crear empleados (Usuario Único), retirar el módulo de 'users'

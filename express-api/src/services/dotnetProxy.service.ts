@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { CUADRE_ENV_ALL_ITEMS } from '../constants/modules.constant';
 // Servicio de integración con el API principal, que es dueño de la base de datos.
 import jwt from "jsonwebtoken";
 import { execSync } from "child_process";
@@ -64,7 +65,7 @@ function getBackendToken(incomingUser?: any) {
   }
 }
 
-const projectsList = [
+const projectsList: any[] = [
   {
     id: "PRJ-CUADRE",
     name: "CuadreEnv SaaS",
@@ -78,8 +79,8 @@ const projectsList = [
 ];
 
 // Almacén en memoria de respaldo
-let deletedMockUsers = [];
-export let mockUsers = [
+let deletedMockUsers: any[] = [];
+export let mockUsers: any[] = [
   {
     id: 1,
     firstName: "Admin",
@@ -583,7 +584,7 @@ let mockTickets = [
   },
 ];
 
-const companiesList = [
+const companiesList: any[] = [
   { id: 1, name: "CuadreEnv, SRL", rnc: "1-30-12345-6" },
   { id: 2, name: "Sucursal Este", rnc: "1-30-23456-7" },
   { id: 3, name: "Almacén Central", rnc: "1-30-34567-8" },
@@ -667,7 +668,7 @@ function querySqlLocalDb(forceRefresh = false): any[] | null {
   if (!forceRefresh && cachedDbUsers && now - lastDbUsersFetch < 4000) {
     return cachedDbUsers;
   }
-  for (const targetDb of ["CuadreEnv", "onionCrud"]) {
+  for (const targetDb of ["CuadreEnv"]) {
     try {
       const sql =
         "SET QUOTED_IDENTIFIER ON; SET ANSI_NULLS ON; SET NOCOUNT ON; SELECT Id, FirstName, LastName, Identification, Email, UserName, Active, CompanyId, Role, LastLoginAt, IsSuperUser, AllowedModulesJson, PasswordHash, CreationDate, CreateBy, ModificationDate, ModifiedBy, IsDeleted FROM Users WHERE IsDeleted = 0 FOR JSON AUTO;";
@@ -738,7 +739,7 @@ function getCachedDeletedCount(): number {
   if (now - lastDeletedCountFetch < 4000) {
     return cachedDeletedCount;
   }
-  for (const targetDb of ["CuadreEnv", "onionCrud"]) {
+  for (const targetDb of ["CuadreEnv"]) {
     try {
       const sql = "SET QUOTED_IDENTIFIER ON; SET ANSI_NULLS ON; SET NOCOUNT ON; SELECT COUNT(1) AS Total FROM Users WHERE IsDeleted = 1;";
       const cmd = `${getSqlCmdBase(targetDb)} -Q "${sql}" -h -1 -W`;
@@ -860,15 +861,24 @@ async function callDotnet(
       ...(options.headers || {}),
     };
 
-    const res = await fetch(url, { ...options, headers });
-    const data = await res.json().catch(() => null);
-    if (!res.ok) {
-      logger.warn(
-        `[DotnetProxy] API .NET (${baseUrl}) respondió ${res.status} en ${endpoint}.`,
-      );
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 2500);
+    try {
+      const res = await fetch(url, { ...options, headers, signal: controller.signal });
+      clearTimeout(timeout);
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        logger.warn(
+          `[DotnetProxy] API .NET (${baseUrl}) respondió ${res.status} en ${endpoint}.`,
+        );
+        return null;
+      }
+      return data;
+    } catch (fetchErr: any) {
+      clearTimeout(timeout);
+      logger.warn(`[DotnetProxy] API .NET no disponible o timeout en ${endpoint} (${fetchErr.message}).`);
       return null;
     }
-    return data;
   } catch (error: any) {
     logger.warn(`[DotnetProxy] API .NET no disponible (${error.message}).`);
     return null;
@@ -1133,13 +1143,26 @@ export const dotnetProxy: any = {
   },
 
   async updateUserModules(id, target, modules, token) {
+    const rawFn = target.firstName ?? target.FirstName ?? "";
+    const rawLn = target.lastName ?? target.LastName ?? "";
+    let fn = String(rawFn).trim();
+    let ln = String(rawLn).trim();
+    if (!fn && target.fullName) {
+      const parts = String(target.fullName).trim().split(" ");
+      fn = parts[0] || "Usuario";
+      ln = ln || parts.slice(1).join(" ") || "";
+    }
+    fn = fn || "Usuario";
+    const email = String(target.email ?? target.Email ?? "").trim();
+    const userName = String(target.userName ?? target.UserName ?? (email || `user_${id}`)).trim();
+
     const payload = {
       userId: id,
       id: id,
-      firstName: target.firstName ?? target.FirstName ?? "",
-      lastName: target.lastName ?? target.LastName ?? "",
-      email: target.email ?? target.Email ?? "",
-      userName: target.userName ?? target.UserName ?? "",
+      firstName: fn,
+      lastName: ln,
+      email: email,
+      userName: userName,
       phoneNumber: target.phoneNumber ?? target.PhoneNumber ?? null,
       identification: target.identification ?? target.Identification ?? null,
       birthDate: target.birthDate ?? target.BirthDate ?? null,
@@ -1161,7 +1184,7 @@ export const dotnetProxy: any = {
       latitude: target.latitude ?? target.Latitude ?? null,
       longitude: target.longitude ?? target.Longitude ?? null,
     };
-    if (!payload.firstName || !payload.lastName || !payload.email || !payload.userName) {
+    if (!id || !payload.email) {
       return false;
     }
 
@@ -1176,11 +1199,19 @@ export const dotnetProxy: any = {
       );
       if (response && response.success !== false) {
         invalidateUsersCache();
+        const userCompanyId = payload.companyId || target.companyId || target.CompanyId;
+        if (userCompanyId && Array.isArray(modules) && modules.length > 0) {
+          await this.syncCompanyModulesForUser(userCompanyId, modules, payload.email);
+        }
         return true;
       }
     } catch (_) {}
 
     const updated = await this.updateUser(id, payload, target, token);
+    const userCompanyId = payload.companyId || target.companyId || target.CompanyId;
+    if (userCompanyId && Array.isArray(modules) && modules.length > 0) {
+      await this.syncCompanyModulesForUser(userCompanyId, modules, payload.email);
+    }
     return Boolean(updated);
   },
 
@@ -1206,7 +1237,7 @@ export const dotnetProxy: any = {
     const startIndex = (page - 1) * pageSize;
 
     let dbDeleted: any[] = [];
-    for (const targetDb of ["CuadreEnv", "onionCrud"]) {
+    for (const targetDb of ["CuadreEnv"]) {
       try {
         const sql =
           "SET QUOTED_IDENTIFIER ON; SET ANSI_NULLS ON; SET NOCOUNT ON; SELECT Id, FirstName, LastName, Identification, Email, UserName, Active, CompanyId, Role, LastLoginAt, IsSuperUser, AllowedModulesJson, PasswordHash, CreationDate, CreateBy, ModificationDate, ModifiedBy, IsDeleted FROM Users WHERE IsDeleted = 1 FOR JSON AUTO;";
@@ -1469,12 +1500,78 @@ export const dotnetProxy: any = {
       const rows = querySql(
         `SELECT ModuleId, Enabled FROM dbo.CompanyModules WHERE CompanyId = ${cid};`,
       );
-      return rows.map((r) => ({
-        moduleId: r.ModuleId,
-        enabled: Boolean(r.Enabled),
-      }));
+      if (rows && rows.length > 0) {
+        const dbMap = new Map<string, boolean>();
+        const recognized = new Set<string>();
+        for (const r of rows) {
+          const key = String(r.ModuleId).toLowerCase();
+          dbMap.set(key, Boolean(r.Enabled));
+        }
+        const result = CUADRE_ENV_ALL_ITEMS.map((item) => {
+          recognized.add(item.id.toLowerCase());
+          return {
+            moduleId: item.id,
+            enabled: dbMap.has(item.id.toLowerCase())
+              ? dbMap.get(item.id.toLowerCase())!
+              : true,
+          };
+        });
+        for (const r of rows) {
+          const key = String(r.ModuleId).toLowerCase();
+          if (!recognized.has(key)) {
+            result.push({
+              moduleId: String(r.ModuleId),
+              enabled: Boolean(r.Enabled),
+            });
+          }
+        }
+        return result;
+      }
+    } catch (_) {}
+    return CUADRE_ENV_ALL_ITEMS.map((m) => ({ moduleId: m.id, enabled: true }));
+  },
+
+  async syncCompanyModulesForUser(
+    companyId: number | string,
+    modules: string[],
+    callerEmail = "system@cuadre.com",
+  ) {
+    const cid = parseInt(String(companyId));
+    if (!Number.isSafeInteger(cid) || cid <= 0 || !Array.isArray(modules)) return;
+
+    const modulesToEnable = modules.includes("*")
+      ? CUADRE_ENV_ALL_ITEMS.map((m) => m.id)
+      : modules.filter((m) => m && m !== "*");
+
+    if (modulesToEnable.length === 0) return;
+
+    const safeCaller = String(callerEmail || "admin@cuadre.com").replace(/'/g, "''");
+
+    const statements = modulesToEnable.map((mod) => {
+      const safeMod = String(mod).replace(/'/g, "''");
+      return `
+        IF EXISTS (SELECT 1 FROM dbo.CompanyModules WHERE CompanyId = ${cid} AND ModuleId = N'${safeMod}')
+          UPDATE dbo.CompanyModules SET Enabled = 1, UpdatedAt = GETDATE(), UpdatedBy = N'${safeCaller}' WHERE CompanyId = ${cid} AND ModuleId = N'${safeMod}' AND Enabled = 0;
+        ELSE
+          INSERT INTO dbo.CompanyModules (CompanyId, ModuleId, Enabled, UpdatedAt, UpdatedBy) VALUES (${cid}, N'${safeMod}', 1, GETDATE(), N'${safeCaller}');
+      `;
+    }).join("\n");
+
+    const batchSql = `
+      IF EXISTS (SELECT 1 FROM dbo.Companies WHERE Id = ${cid})
+      BEGIN
+        ${statements}
+      END;
+    `;
+
+    try {
+      await dbService.execute(batchSql, undefined, "CuadreEnv");
     } catch (_) {
-      return [];
+      try {
+        executeSql(batchSql, "CuadreEnv");
+      } catch (err: any) {
+        logger.warn({ err: err?.message || err, companyId: cid }, "[DotnetProxy] Error sincronizando CompanyModules");
+      }
     }
   },
 
@@ -2083,7 +2180,7 @@ export const dotnetProxy: any = {
       (data.fullName ? data.fullName.split(" ").slice(1).join(" ") : "");
     const resolvedFullName = data.fullName || `${fName} ${lName}`.trim();
 
-    const newUser = {
+    const newUser: any = {
       id: newId,
       firstName: fName,
       lastName: lName,
@@ -2156,10 +2253,11 @@ export const dotnetProxy: any = {
 
       // Resolver módulos explícitos para AllowedModulesJson
       const requestedModules = readModuleAssignment(data);
+      const isSuper = data.isSuperUser === true || data.IsSuperUser === true || data.isSuperUser === 1 || data.IsSuperUser === 1 || newUser.role === 'SuperAdmin';
       let modulesToSave: string[] = [];
       if (requestedModules.provided) {
         modulesToSave = requestedModules.modules;
-      } else if (isSuper || isGlobalSuper || newUser.role === 'Admin' || newUser.role === 'SuperAdmin') {
+      } else if (isSuper || newUser.role === 'Admin' || newUser.role === 'SuperAdmin') {
         modulesToSave = ['*'];
       } else {
         modulesToSave = [];
@@ -2237,11 +2335,6 @@ export const dotnetProxy: any = {
       // 1. Ejecutar en CuadreEnv (base activa principal del SaaS)
       executeSql(sqlUpsert, "CuadreEnv");
 
-      // 2. Ejecutar en onionCrud para consistencia
-      try {
-        executeSql(sqlUpsert, "onionCrud");
-      } catch (_) {}
-
       // 3. Consultar el Id real de la base de datos
       const rows = querySql(
         `SELECT TOP 1 Id FROM dbo.Users WHERE Email = N'${userEmail}'`,
@@ -2281,6 +2374,11 @@ export const dotnetProxy: any = {
       .catch((err) =>
         console.error("Error enviando correo de bienvenida:", err),
       );
+
+    const newCompanyId = newUser.companyId || newUser.CompanyId;
+    if (newCompanyId && Array.isArray(newUser.allowedModules) && newUser.allowedModules.length > 0) {
+      await this.syncCompanyModulesForUser(newCompanyId, newUser.allowedModules, newUser.email);
+    }
 
     return enrichDotnetUser(newUser);
   },
@@ -2921,10 +3019,6 @@ export const dotnetProxy: any = {
           }
         }
 
-        try {
-          executeSql(updateSqlOnion, "onionCrud");
-        } catch (_) {}
-
         if (newPasswordHash) {
           current.passwordHash = newPasswordHash;
           sessionService.invalidateUserSessions(numId);
@@ -3096,6 +3190,12 @@ export const dotnetProxy: any = {
       mockUsers.push(updated);
     }
     invalidateUsersCache();
+
+    const userCompanyId = updated.companyId || updated.CompanyId;
+    if (userCompanyId && Array.isArray(mergedModules) && mergedModules.length > 0) {
+      await this.syncCompanyModulesForUser(userCompanyId, mergedModules, updated.email);
+    }
+
     return enrichDotnetUser(updated);
   },
 
@@ -3338,13 +3438,6 @@ export const dotnetProxy: any = {
       }
     }
 
-    try {
-      executeSql(
-        `UPDATE dbo.Users SET PasswordHash = N'${cleanHash}', ModificationDate = GETDATE(), ModifiedBy = N'${modBy}' WHERE Id = ${numId};`,
-        "onionCrud"
-      );
-    } catch (_) {}
-
     // 4. Actualizar estado en mockUsers
     const mockUser = mockUsers.find((u) => u.id === numId);
     if (mockUser) {
@@ -3470,13 +3563,6 @@ export const dotnetProxy: any = {
       );
     }
 
-    try {
-      executeSql(
-        `UPDATE dbo.Users SET PasswordHash = N'${cleanHash}', ModificationDate = GETDATE(), ModifiedBy = N'${modBy}' WHERE Id = ${numId};`,
-        "onionCrud"
-      );
-    } catch (_) {}
-
     // 4. Actualizar memoria y revocar sesiones viejas
     const mockIdx = mockUsers.findIndex(u => u.id === numId);
     if (mockIdx !== -1) {
@@ -3520,53 +3606,6 @@ export const dotnetProxy: any = {
     }
     invalidateUsersCache();
     return { success: true, userId: numId || userInMock?.id, ipAddress: clientIp, lastLoginAt: new Date().toISOString() };
-  },
-
-  async existsEmail(email, excludeId) {
-    if (!email) return false;
-    const term = email.toLowerCase().trim();
-    try {
-      const dotnetRes = await callDotnet(
-        `/v1/users?q=${encodeURIComponent(term)}&page=1&pageSize=10`,
-      );
-      const items = dotnetRes?.items || dotnetRes?.data?.items || [];
-      const match = items.find(
-        (u: any) =>
-          u.email?.toLowerCase() === term &&
-          (!excludeId || String(u.id) !== String(excludeId)),
-      );
-      if (match) return true;
-    } catch (_) {}
-
-    return mockUsers.some(
-      (u) =>
-        u.email.toLowerCase() === term &&
-        (!excludeId || u.id !== parseInt(excludeId)),
-    );
-  },
-
-  async existsUsername(username, excludeId) {
-    if (!username) return false;
-    const term = username.toLowerCase().trim();
-    try {
-      const dotnetRes = await callDotnet(
-        `/v1/users?q=${encodeURIComponent(term)}&page=1&pageSize=10`,
-      );
-      const items = dotnetRes?.items || dotnetRes?.data?.items || [];
-      const match = items.find(
-        (u: any) =>
-          (u.userName?.toLowerCase() === term ||
-            u.email?.toLowerCase() === term) &&
-          (!excludeId || String(u.id) !== String(excludeId)),
-      );
-      if (match) return true;
-    } catch (_) {}
-
-    return mockUsers.some(
-      (u) =>
-        u.userName.toLowerCase() === term &&
-        (!excludeId || u.id !== parseInt(excludeId)),
-    );
   },
 
   getRoles(companyId?: number) {
@@ -4430,7 +4469,7 @@ export const dotnetProxy: any = {
 
     // Cobros recientes
     const recentPayments = [...mockPayments]
-      .sort((a, b) => new Date(b.paymentDate) - new Date(a.paymentDate))
+      .sort((a, b) => new Date(b.paymentDate).getTime() - new Date(a.paymentDate).getTime())
       .slice(0, 30);
 
     return {
@@ -4942,8 +4981,8 @@ export const dotnetProxy: any = {
   },
 
   // Reportería Detallada de Clientes
-  async getReportsClients(query = {}) {
-    let users = [...mockUsers];
+  async getReportsClients(query: any = {}) {
+    let users: any[] = [...mockUsers];
     try {
       const dotnetRes = await callDotnet("/v1/users?page=1&pageSize=150");
       const raw = dotnetRes?.items || dotnetRes?.data?.items;
@@ -5008,7 +5047,7 @@ export const dotnetProxy: any = {
 
   // Reportería Detallada de Proyectos
   async getReportsProjects() {
-    let users = [...mockUsers];
+    let users: any[] = [...mockUsers];
     try {
       const dotnetRes = await callDotnet("/v1/users?page=1&pageSize=150");
       const raw = dotnetRes?.items || dotnetRes?.data?.items;
@@ -5017,7 +5056,7 @@ export const dotnetProxy: any = {
       }
     } catch (_) {}
 
-    return projectsList.map((project) => {
+    return (projectsList as any[]).map((project: any) => {
       const activeTenants = users.filter((u) =>
         u.assignedProjects?.some((p) => p.projectId === project.id),
       );

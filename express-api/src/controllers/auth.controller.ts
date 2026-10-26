@@ -858,7 +858,7 @@ export const authController = {
     res.json({
       success: true,
       assignedModules: modules,
-      licensedModules: isSuper ? ["*"] : modules,
+      licensedModules: (Array.isArray(modules) && modules.includes("*")) ? ["*"] : modules,
       modules: modules,
       allowedModules: modules,
       hasAllModules: Array.isArray(modules) && modules.includes("*"),

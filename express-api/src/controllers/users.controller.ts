@@ -5,6 +5,7 @@ import { emailService } from '../services/email.service';
 import { AuthenticatedRequest } from '../types';
 import {
   canManageUserModules,
+  isGlobalOperator,
   ModuleAssignmentValidationError,
   parseRequestedModules,
   parseStoredModules,
@@ -194,10 +195,7 @@ export const usersController = {
       });
     }
 
-    const operatorIsGlobal =
-      req.user?.isSuperAdmin === true ||
-      req.user?.isSuperUser === true ||
-      String(req.user?.role || '').toLowerCase() === 'superadmin';
+    const operatorIsGlobal = isGlobalOperator(req.user);
 
     if (!canManageUserModules(req.user, currentUser.companyId) ||
       (!operatorIsGlobal &&
@@ -421,10 +419,7 @@ export const usersController = {
         message: 'No tienes permiso para administrar módulos de usuarios de otra empresa.',
       });
     }
-    const operatorIsGlobal =
-      req.user?.isSuperAdmin === true ||
-      req.user?.isSuperUser === true ||
-      String(req.user?.role || '').toLowerCase() === 'superadmin';
+    const operatorIsGlobal = isGlobalOperator(req.user);
     if (!operatorIsGlobal &&
       (targetUser.isSuperUser === true || String(targetUser.role || '').toLowerCase() === 'superadmin')) {
       return res.status(403).json({
@@ -449,7 +444,14 @@ export const usersController = {
       });
     }
 
-    const expectedStoredModules = toPersistedModuleCodes(requestedModules);
+    let expectedStoredModules = toPersistedModuleCodes(requestedModules);
+    const canCreateEmployeesVal = body.canCreateEmployees !== undefined
+      ? Boolean(body.canCreateEmployees)
+      : (targetUser.canCreateEmployees !== undefined ? Boolean(targetUser.canCreateEmployees) : true);
+    if (!canCreateEmployeesVal) {
+      expectedStoredModules = expectedStoredModules.filter((m) => m !== 'users');
+    }
+
     const requestedPermissions = Array.isArray(body.permissions)
       ? body.permissions.filter((p: any) => typeof p === 'string')
       : undefined;
@@ -459,7 +461,7 @@ export const usersController = {
       {
         ...targetUser,
         permissions: requestedPermissions,
-        canCreateEmployees: body.canCreateEmployees !== undefined ? Boolean(body.canCreateEmployees) : targetUser.canCreateEmployees
+        canCreateEmployees: canCreateEmployeesVal,
       },
       expectedStoredModules,
       req.headers.authorization,
@@ -492,10 +494,12 @@ export const usersController = {
       persistedModules = undefined;
     }
     const sortModules = (modules: string[]) => [...modules].sort((left, right) => left.localeCompare(right));
-    const isSuperTarget = savedUser.isSuperUser === true || String(savedUser.role || '').toLowerCase() === 'superadmin';
+    const targetRole = String(savedUser.role || targetUser.role || '').toLowerCase();
+    const isSuperTarget = savedUser.isSuperUser === true || targetRole === 'superadmin' || targetRole === 'admin';
     const matchesTarget = persistedModules && (
       JSON.stringify(sortModules(persistedModules)) === JSON.stringify(sortModules(expectedStoredModules)) ||
-      (isSuperTarget && persistedModules.includes('*'))
+      (isSuperTarget && persistedModules.includes('*') && (expectedStoredModules.includes('*') || expectedStoredModules.length >= 25)) ||
+      (persistedModules.length === 0 && expectedStoredModules.length === 0)
     );
     if (!persistedModules || !matchesTarget) {
       return res.status(502).json({
@@ -513,7 +517,7 @@ export const usersController = {
       description: `Asignación de módulos actualizada para "${clientName}".`,
       performedBy: req.user?.name || req.user?.fullName || 'Admin',
       userEmail: req.user?.email || 'admin@cuadreenv.com',
-      ipAddress: (req.ip || req.socket.remoteAddress || '127.0.0.1') as string,
+      ipAddress: (req.ip || req.socket?.remoteAddress || '127.0.0.1') as string,
       severity: 'HIGH',
       details: {
         userId,
@@ -549,7 +553,7 @@ export const usersController = {
       description: `El usuario "${userToDelete?.fullName || id}" fue eliminado del sistema y revocado de sus plataformas`,
       performedBy: req.user?.name || req.user?.fullName || 'Admin',
       userEmail: req.user?.email || 'admin@cuadreenv.com',
-      ipAddress: (req.ip || req.socket.remoteAddress || '127.0.0.1') as string,
+      ipAddress: (req.ip || req.socket?.remoteAddress || '127.0.0.1') as string,
       severity: 'CRITICAL',
       status: 'WARNING',
       details: { id, email: userToDelete?.email, company: userToDelete?.companyName }
@@ -569,7 +573,7 @@ export const usersController = {
       description: `Contraseña restablecida administrativamente para usuario ID #${id}`,
       performedBy: req.user?.name || req.user?.fullName || 'Admin',
       userEmail: req.user?.email || 'admin@cuadreenv.com',
-      ipAddress: (req.ip || req.socket.remoteAddress || '127.0.0.1') as string,
+      ipAddress: (req.ip || req.socket?.remoteAddress || '127.0.0.1') as string,
       severity: 'HIGH',
       details: { userId: id }
     });

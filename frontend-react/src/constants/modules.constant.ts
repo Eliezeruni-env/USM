@@ -19,48 +19,43 @@ export interface SaasMenuSection {
 
 export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
   {
-    section: "Principal & Métricas",
-    items: [
-      {
-        id: "dashboard",
-        name: "Dashboard",
-        route: "/dashboard",
-        icon: "cil-speedometer",
-        moduleCode: "dashboard",
-        description: "Tablero general de métricas en vivo y resumen ejecutivo del negocio",
-        section: "Principal & Métricas"
-      },
-      {
-        id: "metrics",
-        name: "Métricas Globales",
-        route: "/metrics",
-        icon: "cil-chart-pie",
-        moduleCode: "reports",
-        description: "Analítica comercial, gráficos de ingresos y rendimiento financiero",
-        section: "Principal & Métricas"
-      },
-      {
-        id: "mobile-pos",
-        name: "Vista Móvil (PWA)",
-        route: "/mobile",
-        icon: "cil-devices",
-        moduleCode: "sales",
-        description: "Terminal móvil ejecutiva y POS táctil para teléfonos y tablets",
-        section: "Principal & Métricas"
-      }
-    ]
-  },
-  {
-    section: "Operaciones Comerciales",
+    section: "Operaciones Comerciales & Ventas",
     items: [
       {
         id: "sales",
-        name: "Ventas",
+        name: "Ventas Mostrador / POS",
         route: "/sales",
         icon: "cil-cart",
         moduleCode: "sales",
-        description: "Punto de Venta (POS), registro de ventas, cotizaciones y pedidos",
-        section: "Operaciones Comerciales"
+        description: "Punto de Venta (POS), registro de ventas mostrador y pedidos (/sales, /pos)",
+        section: "Operaciones Comerciales & Ventas"
+      },
+      {
+        id: "sales-corporate",
+        name: "Ventas Corporativas B2B",
+        route: "/sales/corporate",
+        icon: "cil-briefcase",
+        moduleCode: "sales.corporate",
+        description: "Gestión de clientes corporativos, RNC fiscal y límites de crédito (/sales/corporate)",
+        section: "Operaciones Comerciales & Ventas"
+      },
+      {
+        id: "sales-distribution",
+        name: "Rutas de Distribución",
+        route: "/sales/distribution",
+        icon: "cil-truck",
+        moduleCode: "sales.distribution",
+        description: "Rutas de distribución, hojas de carga y liquidación a caja (/sales/distribution)",
+        section: "Operaciones Comerciales & Ventas"
+      },
+      {
+        id: "products-detail-sales",
+        name: "Venta Fraccionada / Menudeo en POS",
+        route: "/products/detail-sales",
+        icon: "cil-balance-scale",
+        moduleCode: "products.detail_sales",
+        description: "Venta por valor monetario o por fracciones de medida (/products/detail-sales)",
+        section: "Operaciones Comerciales & Ventas"
       },
       {
         id: "billing",
@@ -68,89 +63,76 @@ export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
         route: "/billing",
         icon: "cil-notes",
         moduleCode: "billing",
-        description: "Emisión de facturas fiscales, control de secuencias NCF (B01, B02, B14, B15)",
-        section: "Operaciones Comerciales"
+        description: "Facturación fiscal, emisión de comprobantes NCF (B01, B02, B14, B15) (/billing)",
+        section: "Operaciones Comerciales & Ventas"
       },
       {
         id: "billing-reports-dgii",
-        name: "Reportes DGII (606/607)",
+        name: "Reportes Fiscales DGII",
         route: "/billing/reports",
         icon: "cil-file",
         moduleCode: "reports",
-        description: "Generación y exportación de formatos tributarios DGII 606 y 607",
-        section: "Operaciones Comerciales"
-      },
-      {
-        id: "services",
-        name: "Servicios",
-        route: "/services",
-        icon: "cil-briefcase",
-        moduleCode: "sales",
-        description: "Catálogo y facturación de servicios profesionales o mano de obra",
-        section: "Operaciones Comerciales"
-      },
-      {
-        id: "cash-register",
-        name: "Caja",
-        route: "/cash-register",
-        icon: "cil-calculator",
-        moduleCode: "cashregister",
-        description: "Apertura de turno, movimientos de efectivo (Cash In/Out) y cuadre de caja",
-        section: "Operaciones Comerciales"
-      },
-      {
-        id: "fraud-guardian",
-        name: "Auditoría Antirrobo 🛡️",
-        route: "/cash-register/fraud-guardian",
-        icon: "cil-shield-alt",
-        moduleCode: "audit",
-        description: "Auditoría en tiempo real de apertura de gaveta sin venta y retiros inusuales",
-        section: "Operaciones Comerciales"
-      },
-      {
-        id: "receivables",
-        name: "Cobros",
-        route: "/receivables",
-        icon: "cil-dollar",
-        moduleCode: "receivables",
-        description: "Cuentas por cobrar a clientes, abonos, pagos parciales y límites de crédito",
-        section: "Operaciones Comerciales"
+        description: "Reportes fiscales para DGII formatos 606, 607 y 608 (/billing/reports)",
+        section: "Operaciones Comerciales & Ventas"
       },
       {
         id: "credit-notes",
-        name: "Notas de Crédito",
+        name: "Notas de Crédito y Devoluciones",
         route: "/credit-notes",
         icon: "cil-description",
         moduleCode: "billing",
-        description: "Devoluciones de mercancía, notas de crédito fiscales y anulaciones",
-        section: "Operaciones Comerciales"
+        description: "Devoluciones de mercancía y emisión de notas de crédito fiscales (/credit-notes)",
+        section: "Operaciones Comerciales & Ventas"
       },
       {
         id: "customers",
-        name: "Clientes",
+        name: "Directorio de Clientes",
         route: "/customers",
         icon: "cil-user",
         moduleCode: "customers",
-        description: "Directorio de clientes, RNC/Cédula, contacto y condiciones de pago",
-        section: "Operaciones Comerciales"
+        description: "Directorio de clientes, RNC/Cédula, contacto y condiciones comerciales (/customers)",
+        section: "Operaciones Comerciales & Ventas"
       },
       {
-        id: "sales-corporate",
-        name: "Ventas Corporativas & Líneas de Crédito",
-        route: "/sales/corporate",
+        id: "services",
+        name: "Catálogo de Servicios",
+        route: "/services",
         icon: "cil-briefcase",
-        moduleCode: "sales.corporate",
-        description: "Gestión de clientes empresa con RNC fiscal, límites de crédito, plazos a 15/30/60 días y facturas NCF B01",
-        section: "Operaciones Comerciales"
+        moduleCode: "sales",
+        description: "Catálogo y facturación de servicios profesionales o mano de obra (/services)",
+        section: "Operaciones Comerciales & Ventas"
+      }
+    ]
+  },
+  {
+    section: "Control Financiero & Caja",
+    items: [
+      {
+        id: "cash-register",
+        name: "Control de Caja y Turnos",
+        route: "/cash-register",
+        icon: "cil-calculator",
+        moduleCode: "cashregister",
+        description: "Apertura de turno, movimientos de efectivo y cuadre de caja (/cash-register)",
+        section: "Control Financiero & Caja"
       },
       {
-        id: "sales-distribution",
-        name: "Rutas de Distribución y Venta al Paso",
-        route: "/sales/distribution",
-        icon: "cil-truck",
-        moduleCode: "sales.distribution",
-        description: "Despacho de camiones de reparto, hojas de carga, ventas itinerantes a colmados y liquidación a caja",
-        section: "Operaciones Comerciales"
+        id: "fraud-guardian",
+        name: "El Guardián Antirrobo / Auditoría Forense 🛡️",
+        route: "/cash-register/fraud-guardian",
+        icon: "cil-shield-alt",
+        moduleCode: "audit",
+        description: "Auditoría en tiempo real de apertura de gaveta y retiros inusuales (/cash-register/fraud-guardian)",
+        section: "Control Financiero & Caja"
+      },
+      {
+        id: "receivables",
+        name: "Cuentas por Cobrar",
+        route: "/receivables",
+        icon: "cil-dollar",
+        moduleCode: "receivables",
+        description: "Cuentas por cobrar a clientes, cobros parciales y límites de crédito (/receivables)",
+        section: "Control Financiero & Caja"
       }
     ]
   },
@@ -158,12 +140,30 @@ export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
     section: "Inventario & Almacenes",
     items: [
       {
+        id: "products",
+        name: "Catálogo de Productos",
+        route: "/products",
+        icon: "cil-layers",
+        moduleCode: "inventory",
+        description: "Maestro de artículos, precios, códigos de barra, costos e ITBIS (/products)",
+        section: "Inventario & Almacenes"
+      },
+      {
+        id: "products-settings",
+        name: "Categorías y Configuración de Productos",
+        route: "/products/settings",
+        icon: "cil-settings",
+        moduleCode: "inventory",
+        description: "Categorías, familias de productos, marcas y unidades de medida (/products/settings)",
+        section: "Inventario & Almacenes"
+      },
+      {
         id: "inventory-stock",
-        name: "Control de Stock",
+        name: "Consulta de Existencias / Stock",
         route: "/inventory/stock",
         icon: "cil-storage",
         moduleCode: "inventory",
-        description: "Existencias por almacén, alertas de inventario mínimo y rotación",
+        description: "Existencias por almacén, alertas de inventario mínimo y rotación (/inventory/stock)",
         section: "Inventario & Almacenes"
       },
       {
@@ -172,7 +172,7 @@ export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
         route: "/inventory/entries",
         icon: "cil-arrow-right",
         moduleCode: "inventory",
-        description: "Registro de ingresos de mercancía por compras o ajustes",
+        description: "Registro de ingresos de mercancía por compras o ajustes (/inventory/entries)",
         section: "Inventario & Almacenes"
       },
       {
@@ -181,16 +181,16 @@ export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
         route: "/inventory/outlets",
         icon: "cil-arrow-left",
         moduleCode: "inventory",
-        description: "Mermas, consumos internos y bajas de inventario",
+        description: "Mermas, consumos internos y bajas de inventario (/inventory/outlets)",
         section: "Inventario & Almacenes"
       },
       {
         id: "inventory-transfers",
-        name: "Transferencias",
+        name: "Transferencias entre Almacenes",
         route: "/inventory/transfers",
         icon: "cil-swap-horizontal",
         moduleCode: "inventory",
-        description: "Traslados de stock entre sucursales o depósitos",
+        description: "Traslados de stock entre sucursales o depósitos (/inventory/transfers)",
         section: "Inventario & Almacenes"
       },
       {
@@ -199,43 +199,16 @@ export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
         route: "/inventory/warehouses",
         icon: "cil-home",
         moduleCode: "inventory",
-        description: "Creación y administración de ubicaciones físicas y bodegas",
+        description: "Creación y administración de ubicaciones físicas y bodegas (/inventory/warehouses)",
         section: "Inventario & Almacenes"
       },
       {
         id: "inventory-manage-requests",
-        name: "Autorizaciones / Auditoría",
+        name: "Bandeja de Autorizaciones de Stock",
         route: "/inventory/manage-requests",
         icon: "cil-check-circle",
         moduleCode: "audit",
-        description: "Vistos buenos y aprobación de movimientos extraordinarios de almacén",
-        section: "Inventario & Almacenes"
-      },
-      {
-        id: "products",
-        name: "Catálogo de Productos",
-        route: "/products",
-        icon: "cil-layers",
-        moduleCode: "inventory",
-        description: "Maestro de artículos, precios, códigos de barra, costos e ITBIS",
-        section: "Inventario & Almacenes"
-      },
-      {
-        id: "products-settings",
-        name: "Categorías y Tipos",
-        route: "/products/settings",
-        icon: "cil-settings",
-        moduleCode: "inventory",
-        description: "Familias de productos, marcas, unidades de medida y tipos de artículo",
-        section: "Inventario & Almacenes"
-      },
-      {
-        id: "products-detail-sales",
-        name: "Venta Fraccionada y Menudeo en POS",
-        route: "/products/detail-sales",
-        icon: "cil-balance-scale",
-        moduleCode: "products.detail_sales",
-        description: "Despacho por valor en dinero (RD$ 10, RD$ 25, RD$ 50) o por fracciones de medida (libras, kilos)",
+        description: "Autorizaciones y visto bueno de movimientos de inventario (/inventory/manage-requests)",
         section: "Inventario & Almacenes"
       }
     ]
@@ -249,7 +222,7 @@ export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
         route: "/purchases/suppliers",
         icon: "cil-contact",
         moduleCode: "purchases",
-        description: "Registro de suplidores, RNC fiscal y condiciones comerciales",
+        description: "Directorio de suplidores, RNC fiscal y condiciones comerciales (/purchases/suppliers)",
         section: "Compras & Proveedores"
       },
       {
@@ -258,7 +231,7 @@ export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
         route: "/purchases",
         icon: "cil-truck",
         moduleCode: "purchases",
-        description: "Creación y seguimiento de órdenes de compra a proveedores",
+        description: "Creación y seguimiento de órdenes de compra a proveedores (/purchases)",
         section: "Compras & Proveedores"
       },
       {
@@ -267,7 +240,7 @@ export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
         route: "/purchases/receipts",
         icon: "cil-task",
         moduleCode: "purchases",
-        description: "Recepción física de mercancía contra órdenes de compra",
+        description: "Recepción física de mercancía contra órdenes de compra (/purchases/receipts)",
         section: "Compras & Proveedores"
       },
       {
@@ -276,31 +249,63 @@ export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
         route: "/payments",
         icon: "cil-credit-card",
         moduleCode: "purchases",
-        description: "Registro de pagos, cuentas por pagar a suplidores y comprobantes de egreso",
+        description: "Registro de pagos y egresos a proveedores (/payments)",
         section: "Compras & Proveedores"
       }
     ]
   },
   {
-    section: "Administración",
+    section: "Principal & Métricas",
+    items: [
+      {
+        id: "dashboard",
+        name: "Dashboard Principal",
+        route: "/dashboard",
+        icon: "cil-speedometer",
+        moduleCode: "dashboard",
+        description: "Tablero general de métricas en vivo y resumen ejecutivo (/dashboard)",
+        section: "Principal & Métricas"
+      },
+      {
+        id: "metrics",
+        name: "Métricas Financieras Globales",
+        route: "/metrics",
+        icon: "cil-chart-pie",
+        moduleCode: "reports",
+        description: "Analítica comercial, gráficos de ingresos y rendimiento financiero (/metrics)",
+        section: "Principal & Métricas"
+      },
+      {
+        id: "mobile-pos",
+        name: "Vista Móvil / POS PWA",
+        route: "/mobile",
+        icon: "cil-devices",
+        moduleCode: "sales",
+        description: "Terminal móvil ejecutiva y POS táctil para teléfonos y tablets (/mobile)",
+        section: "Principal & Métricas"
+      }
+    ]
+  },
+  {
+    section: "Administración & Configuración",
     items: [
       {
         id: "profile",
-        name: "Mi Perfil",
+        name: "Perfil de Usuario",
         route: "/profile",
         icon: "cil-user",
         moduleCode: "profile",
-        description: "Datos de cuenta del usuario, contraseña y preferencias personales",
-        section: "Administración"
+        description: "Datos de cuenta, contraseña y preferencias personales (Siempre accesible)",
+        section: "Administración & Configuración"
       },
       {
         id: "users",
-        name: "Usuarios y Equipo",
+        name: "Gestión de Usuarios y Equipo",
         route: "/users",
         icon: "cil-people",
         moduleCode: "users",
-        description: "Creación y administración de empleados asignados al tenant",
-        section: "Administración"
+        description: "Creación y administración de empleados asignados al tenant (/users)",
+        section: "Administración & Configuración"
       },
       {
         id: "admin-roles",
@@ -308,8 +313,8 @@ export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
         route: "/admin/roles",
         icon: "cil-shield-alt",
         moduleCode: "admin-roles",
-        description: "Configuración de roles y niveles de acceso personalizados",
-        section: "Administración"
+        description: "Configuración de roles y niveles de acceso (/admin/roles)",
+        section: "Administración & Configuración"
       },
       {
         id: "admin-roles-matrix",
@@ -317,17 +322,17 @@ export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
         route: "/admin/roles/matrix",
         icon: "cil-grid",
         moduleCode: "admin-roles",
-        description: "Matriz RBAC granular de permisos por módulo y acción",
-        section: "Administración"
+        description: "Matriz RBAC granular de permisos por módulo y acción (/admin/roles/matrix)",
+        section: "Administración & Configuración"
       },
       {
         id: "admin-approvals",
-        name: "Bandeja de Aprobaciones",
+        name: "Bandeja de Aprobaciones Administrativas",
         route: "/admin/approvals",
         icon: "cil-check",
         moduleCode: "admin-approvals",
-        description: "Bandeja centralizada de autorizaciones pendientes de supervisión",
-        section: "Administración"
+        description: "Bandeja centralizada de autorizaciones pendientes de supervisión (/admin/approvals)",
+        section: "Administración & Configuración"
       },
       {
         id: "company-settings",
@@ -335,8 +340,8 @@ export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
         route: "/company/settings",
         icon: "cil-building",
         moduleCode: "company-settings",
-        description: "Datos fiscales de la empresa, RNC, dirección, logo y parámetros de operación",
-        section: "Administración"
+        description: "Datos fiscales, RNC, dirección, logo y parámetros de operación (/company/settings)",
+        section: "Administración & Configuración"
       }
     ]
   }
@@ -418,6 +423,7 @@ export function resolveMenuItemAssignment(value: unknown): {
 export const DEFAULT_ROLE_MODULES: Record<string, string[]> = {
   SuperAdmin: CUADRE_ENV_ALL_ITEMS.map((item) => item.id),
   Admin: CUADRE_ENV_ALL_ITEMS.map((item) => item.id),
+  Administrador: CUADRE_ENV_ALL_ITEMS.map((item) => item.id),
   CompanyAdmin: CUADRE_ENV_ALL_ITEMS.map((item) => item.id),
   Supervisor: [
     'dashboard', 'metrics', 'mobile-pos', 'sales', 'sales-corporate', 'billing', 'cash-register', 'fraud-guardian',
@@ -432,6 +438,11 @@ export const DEFAULT_ROLE_MODULES: Record<string, string[]> = {
   Vendedor: [
     'dashboard', 'sales', 'mobile-pos', 'services', 'customers', 'products', 'products-detail-sales',
     'inventory-stock', 'profile'
+  ],
+  Almacenista: [
+    'dashboard', 'products', 'products-settings', 'inventory-stock', 'inventory-entries', 'inventory-outlets',
+    'inventory-transfers', 'inventory-warehouses', 'inventory-manage-requests', 'purchases-suppliers',
+    'purchases-orders', 'purchases-receipts', 'profile'
   ],
   'Surtidor / Chofer de Reparto': [
     'sales-distribution', 'profile'

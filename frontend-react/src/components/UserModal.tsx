@@ -729,13 +729,14 @@ export default function UserModal() {
 
     setSubmitting(true);
     try {
-      // Solo guardar como '*' si es SuperAdmin global. Para administradores de tenant o usuarios normales,
-      // guardar la lista explícita de módulos para permitir ocultar selectivamente cualquier módulo.
+      // Permitir guardar como '*' si es SuperAdmin o Admin con todos los módulos seleccionados.
       const isPlatformSuper =
         formData.role === "SuperAdmin" ||
+        formData.role === "Admin" ||
         formData.isSuperUser === true ||
         (currentUser &&
           (currentUser.role === "SuperAdmin" ||
+            currentUser.role === "Admin" ||
             (currentUser as any).isSuperUser));
 
       const isAllSelected =
@@ -2478,19 +2479,71 @@ export default function UserModal() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleResetRoleModules(formData.role)}
+                    onClick={() => handleResetRoleModules("Administrador")}
                     style={{
-                      background: "#EEECFD",
-                      border: "1px solid #C7D2FE",
+                      background: "#F8FAFC",
+                      border: "1px solid #CBD5E1",
                       borderRadius: "6px",
                       padding: "4px 8px",
-                      fontSize: "11.5px",
+                      fontSize: "11px",
                       fontWeight: 600,
-                      color: "#4B3FDE",
+                      color: "#0F172A",
                       cursor: "pointer",
                     }}
+                    title="Asignar todos los módulos estándar de Administrador"
                   >
-                    🔄 Según Rol ({formData.role})
+                    👑 Admin
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleResetRoleModules("Cajero")}
+                    style={{
+                      background: "#F8FAFC",
+                      border: "1px solid #CBD5E1",
+                      borderRadius: "6px",
+                      padding: "4px 8px",
+                      fontSize: "11px",
+                      fontWeight: 600,
+                      color: "#0F172A",
+                      cursor: "pointer",
+                    }}
+                    title="Módulos de POS, Caja, Cobros y Productos para Cajero"
+                  >
+                    💵 Cajero
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleResetRoleModules("Vendedor")}
+                    style={{
+                      background: "#F8FAFC",
+                      border: "1px solid #CBD5E1",
+                      borderRadius: "6px",
+                      padding: "4px 8px",
+                      fontSize: "11px",
+                      fontWeight: 600,
+                      color: "#0F172A",
+                      cursor: "pointer",
+                    }}
+                    title="Módulos de Ventas, Clientes y Facturación para Vendedor"
+                  >
+                    🛒 Vendedor
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleResetRoleModules("Almacenista")}
+                    style={{
+                      background: "#F8FAFC",
+                      border: "1px solid #CBD5E1",
+                      borderRadius: "6px",
+                      padding: "4px 8px",
+                      fontSize: "11px",
+                      fontWeight: 600,
+                      color: "#0F172A",
+                      cursor: "pointer",
+                    }}
+                    title="Módulos de Inventario, Entradas, Salidas y Almacenes"
+                  >
+                    📦 Almacén
                   </button>
                 </div>
               </div>

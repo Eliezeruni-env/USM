@@ -258,6 +258,21 @@ export default function UserModulesModal() {
     setModuleActionsMap(defMap);
   };
 
+  const handleApplyRolePreset = (roleName: string) => {
+    const def = DEFAULT_ROLE_MODULES[roleName] || [];
+    let mods = [...def];
+    if (!canCreateEmployees) {
+      mods = mods.filter((m) => m !== 'users');
+    }
+    setSelectedModuleIds(mods);
+    const defMap: Record<string, string[]> = {};
+    for (const id of mods) {
+      defMap[id] = getItemActions(id).map((a) => a.key);
+    }
+    setModuleActionsMap(defMap);
+    showToast(`Preset de rol "${roleName}" aplicado (${mods.length} módulos).`, 'info');
+  };
+
   const matchedPreset = CUADRE_ENV_PRESETS.find((p) => {
     const expected = !canCreateEmployees ? p.moduleIds.filter((m) => m !== 'users') : p.moduleIds;
     return (
@@ -298,6 +313,7 @@ export default function UserModulesModal() {
     try {
       const isPlatformSuper =
         userForModules?.role === 'SuperAdmin' ||
+        userForModules?.role === 'Admin' ||
         Boolean((userForModules as any)?.isSuperUser);
 
       const isAllSelected =
@@ -337,7 +353,8 @@ export default function UserModulesModal() {
       setIsConfirmOpen(false);
       closeModulesModal();
     } catch (err: any) {
-      showToast(err.message || 'Error al actualizar los módulos.', 'error');
+      const errorMsg = err.response?.data?.message || err.message || 'Error al actualizar los módulos.';
+      showToast(errorMsg, 'error');
     } finally {
       setIsSaving(false);
     }
@@ -679,7 +696,71 @@ export default function UserModulesModal() {
               }}
             >
               <IconRefresh size={13} />
-              Por Defecto de Rol
+              Rol Actual
+            </button>
+            <button
+              type="button"
+              onClick={() => handleApplyRolePreset('Administrador')}
+              style={{
+                padding: '6px 10px',
+                borderRadius: '6px',
+                border: '1px solid #CBD5E1',
+                background: '#FFFFFF',
+                fontSize: '0.82rem',
+                cursor: 'pointer',
+                fontWeight: 600
+              }}
+              title="Cargar catálogo completo de Administrador"
+            >
+              👑 Admin
+            </button>
+            <button
+              type="button"
+              onClick={() => handleApplyRolePreset('Cajero')}
+              style={{
+                padding: '6px 10px',
+                borderRadius: '6px',
+                border: '1px solid #CBD5E1',
+                background: '#FFFFFF',
+                fontSize: '0.82rem',
+                cursor: 'pointer',
+                fontWeight: 600
+              }}
+              title="Cargar módulos de POS, Caja, Cobros y Productos"
+            >
+              💵 Cajero
+            </button>
+            <button
+              type="button"
+              onClick={() => handleApplyRolePreset('Vendedor')}
+              style={{
+                padding: '6px 10px',
+                borderRadius: '6px',
+                border: '1px solid #CBD5E1',
+                background: '#FFFFFF',
+                fontSize: '0.82rem',
+                cursor: 'pointer',
+                fontWeight: 600
+              }}
+              title="Cargar módulos de Ventas y Facturación"
+            >
+              🛒 Vendedor
+            </button>
+            <button
+              type="button"
+              onClick={() => handleApplyRolePreset('Almacenista')}
+              style={{
+                padding: '6px 10px',
+                borderRadius: '6px',
+                border: '1px solid #CBD5E1',
+                background: '#FFFFFF',
+                fontSize: '0.82rem',
+                cursor: 'pointer',
+                fontWeight: 600
+              }}
+              title="Cargar módulos de Inventario y Almacenes"
+            >
+              📦 Almacén
             </button>
           </div>
         </div>

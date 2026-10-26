@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { clerkClient } from '@clerk/express';
 import dotenv from 'dotenv';
 dotenv.config();
