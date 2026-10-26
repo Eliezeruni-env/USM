@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { UserProvider } from "./context/UserContext";
 import { CurrencyProvider } from "./context/CurrencyContext";
 import Sidebar from "./components/Sidebar";
@@ -18,6 +18,7 @@ import RolesPermissionsPage from "./pages/RolesPermissionsPage";
 import ProjectModulesPage from "./pages/ProjectModulesPage";
 import SettingsPage from "./pages/SettingsPage";
 import UserModal from "./components/UserModal";
+import UserModulesModal from "./components/UserModulesModal";
 import CommandPalette from "./components/CommandPalette";
 import { authService } from "./services/authService";
 
@@ -150,6 +151,7 @@ function UserManagementApp() {
         {activeView === 'settings' && <SettingsPage />}
       </div>
       <UserModal />
+      <UserModulesModal />
       <CommandPalette
         isOpen={isCommandPaletteOpen}
         onClose={() => setIsCommandPaletteOpen(false)}

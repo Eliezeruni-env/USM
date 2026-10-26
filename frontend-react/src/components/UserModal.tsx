@@ -2819,13 +2819,13 @@ export default function UserModal() {
                               <input
                                 type="checkbox"
                                 checked={isChecked}
-                                onChange={() => {}}
+                                readOnly
                                 style={{
                                   accentColor: "#4B3FDE",
-                                  width: "15px",
-                                  height: "15px",
+                                  width: "16px",
+                                  height: "16px",
                                   marginTop: "2px",
-                                  cursor: "pointer",
+                                  pointerEvents: "none",
                                 }}
                               />
                               <div style={{ flex: 1, minWidth: 0 }}>

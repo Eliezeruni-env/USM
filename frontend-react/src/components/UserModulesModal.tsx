@@ -301,10 +301,6 @@ export default function UserModulesModal() {
   const hasChanges = addedModules.length > 0 || removedModules.length > 0 || unsupportedModuleIds.length > 0;
 
   const handleOpenConfirm = () => {
-    if (!hasChanges && Object.keys(moduleActionsMap).length === 0) {
-      showToast('No has realizado cambios en la lista de módulos.', 'info');
-      return;
-    }
     setIsConfirmOpen(true);
   };
 
@@ -881,8 +877,14 @@ export default function UserModulesModal() {
                           <input
                             type="checkbox"
                             checked={isChecked}
-                            onChange={() => {}} // Click handled by parent div
-                            style={{ marginTop: '3px', cursor: 'pointer', width: '17px', height: '17px', accentColor: '#4B3FDE' }}
+                            readOnly
+                            style={{
+                              marginTop: '3px',
+                              width: '18px',
+                              height: '18px',
+                              accentColor: '#4B3FDE',
+                              pointerEvents: 'none'
+                            }}
                           />
                           <div style={{ flex: 1 }}>
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>

@@ -77,11 +77,9 @@ export default function UsersPage() {
         <Pagination />
       </div>
 
-      {/* Modales y Drawers */}
-      {/* UserModal montado globalmente en App.tsx */}
+      {/* Modales y Drawers montados globalmente en App.tsx */}
       <UserDetailDrawer />
       <ResetPasswordModal />
-      <UserModulesModal />
       <ConfirmDeleteModal
         isOpen={Boolean(userToDelete)}
         title="¿Eliminar usuario del sistema?"
