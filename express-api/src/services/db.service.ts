@@ -59,14 +59,28 @@ function translateQuery(sql: string, params?: Record<string, any>): { text: stri
   // 2. Reemplazar corchetes [col] por "col"
   text = text.replace(/\[([a-zA-Z0-9_]+)\]/g, '"$1"');
 
-  // 3. Reemplazar funciones comunes de SQL Server
+  // 3. Tablas conocidas de CuadreEnv que requieren comillas dobles en PostgreSQL (case-sensitive)
+  const KNOWN_TABLES = [
+    'Users', 'Companies', 'UserCompanies', 'Roles', 'Permissions', 'RolePermissions',
+    'Categories', 'Products', 'CashRegisters', 'CashSessions', 'CashMovements',
+    'Customers', 'Suppliers', 'Sales', 'SaleDetails', 'Payments', 'FiscalSequences',
+    'InvoiceSequences', 'AuditLogs', 'Warehouses', 'Inventories', 'TenantSettings',
+    'CompanySettings', 'CompanyModules', 'CompanyProjects', 'SubscriptionPlans', 'Taxpayers'
+  ];
+
+  for (const table of KNOWN_TABLES) {
+    const tableRegex = new RegExp(`(?<!["a-zA-Z0-9_])\\b${table}\\b(?!["a-zA-Z0-9_])`, 'gi');
+    text = text.replace(tableRegex, `"${table}"`);
+  }
+
+  // 4. Reemplazar funciones comunes de SQL Server
   text = text.replace(/\bGETDATE\(\)/gi, 'CURRENT_TIMESTAMP');
   text = text.replace(/\bGETUTCDATE\(\)/gi, 'CURRENT_TIMESTAMP');
   text = text.replace(/\bSYSUTCDATETIME\(\)/gi, 'CURRENT_TIMESTAMP');
   text = text.replace(/\bISNULL\(/gi, 'COALESCE(');
   text = text.replace(/\bTOP\s+(\d+)\b/gi, ''); // Se maneja con LIMIT si aplica
 
-  // 4. Remover USE [Database];
+  // 5. Remover USE [Database];
   text = text.replace(/USE\s+["']?[a-zA-Z0-9_]+["']?;\s*/gi, '');
 
   const values: any[] = [];
