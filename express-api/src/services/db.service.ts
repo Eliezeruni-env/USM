@@ -1,87 +1,43 @@
-// ============================================================================
-// db.service.ts - Driver Nativo de Base de Datos con Connection Pooling
-// Reemplaza el uso de sqlcmd.exe por conexiones nativas no bloqueantes
-// Soporta LocalDB via msnodesqlv8 y SQL Server estándar / Docker via mssql
-// ============================================================================
-
+import { Pool } from 'pg';
 import { config } from '../config/env';
 import { logger } from '../utils/logger';
 
 // Pool holder
-let poolPromise: Promise<any> | null = null;
-let activeDriver: 'msnodesqlv8' | 'mssql' | 'none' = 'none';
+let poolPromise: Promise<Pool> | null = null;
 
-async function initPool(): Promise<any> {
-  const host = config.db?.host || process.env.SQL_SERVER_HOST || '(localdb)\\MSSQLLocalDB';
-  const database = config.db?.database || process.env.SQL_SERVER_DB || 'CuadreEnv';
-  const user = config.db?.user || process.env.SQL_SERVER_USER;
-  const password = config.db?.password || process.env.SQL_SERVER_PASSWORD;
+async function initPool(): Promise<Pool> {
+  const connectionString = process.env.DATABASE_URL || process.env.SUPABASE_DB_URL;
+  
+  if (connectionString && connectionString.startsWith('postgres')) {
+    logger.info('[DB] Inicializando conexion a PostgreSQL (Supabase)...');
+    const pool = new Pool({
+      connectionString,
+      ssl: { rejectUnauthorized: false },
+      max: 10,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 10000
+    });
 
-  const isLocalDb = host.toLowerCase().includes('(localdb)') || host.toLowerCase().includes('mssqllocaldb');
-
-  if (isLocalDb || (!user && process.platform === 'win32')) {
+    // Test connection
+    const client = await pool.connect();
     try {
-      // Intentar con msnodesqlv8 (soporta LocalDB y autenticación integrada de Windows)
-      const importedV8 = await import('mssql/msnodesqlv8');
-      const sqlV8: any = (importedV8 as any).default || importedV8;
-      const connectionString = `Driver={ODBC Driver 17 for SQL Server};Server=${host};Database=${database};Trusted_Connection=yes;`;
-      
-      const pool = await sqlV8.connect({
-        connectionString,
-        options: {
-          enableArithAbort: true,
-          encrypt: false,
-          trustServerCertificate: true,
-        },
-        pool: {
-          max: 15,
-          min: 1,
-          idleTimeoutMillis: 30000,
-        },
-        connectionTimeout: 8000,
-        requestTimeout: 15000,
-      });
-
-      activeDriver = 'msnodesqlv8';
-      logger.info({ host, database, driver: 'msnodesqlv8' }, '[DB] Conexión nativa establecida con SQL Server LocalDB');
-      return pool;
-    } catch (v8Err: any) {
-      logger.warn({ err: v8Err.message }, '[DB] msnodesqlv8 falló o no tiene ODBC 17, probando fallback a driver estándar...');
+      const res = await client.query('SELECT version();');
+      logger.info({ version: res.rows[0]?.version }, '[DB] Conexion exitosa a PostgreSQL');
+    } finally {
+      client.release();
     }
+
+    return pool;
   }
 
-  // Driver estándar mssql (tedious) para Linux, Docker, Azure SQL o SQL Server con TCP
-  const importedStandard = await import('mssql');
-  const standardSql: any = (importedStandard as any).default || importedStandard;
-  const standardConfig: any = {
-    server: host.replace(/^tcp:/, ''),
-    database,
-    user: user || undefined,
-    password: password || undefined,
-    options: {
-      encrypt: false,
-      trustServerCertificate: true,
-      enableArithAbort: true,
-    },
-    pool: {
-      max: 15,
-      min: 1,
-      idleTimeoutMillis: 30000,
-    },
-    connectionTimeout: 8000,
-    requestTimeout: 15000,
-  };
-
-  const pool = await standardSql.connect(standardConfig);
-  activeDriver = 'mssql';
-  logger.info({ host, database, driver: 'mssql' }, '[DB] Conexión nativa establecida con SQL Server estándar');
-  return pool;
+  // Fallback si no hay Postgres configurado
+  throw new Error('[DB] DATABASE_URL no configurada para PostgreSQL.');
 }
 
-export async function getDbPool(): Promise<any> {
+export async function getDbPool(): Promise<Pool> {
   if (!poolPromise) {
     poolPromise = initPool().catch((err) => {
-      logger.error({ err: err.message }, '[DB] Error inicializando pool de SQL Server');
+      logger.error({ err: err.message }, '[DB] Error inicializando pool de PostgreSQL');
       poolPromise = null;
       throw err;
     });
@@ -89,28 +45,57 @@ export async function getDbPool(): Promise<any> {
   return poolPromise;
 }
 
-export class DatabaseService {
-  getDriver(): string {
-    return activeDriver;
+/**
+ * Traduce consultas genericas estilo T-SQL a PostgreSQL
+ * Convierte parametros nombrados @param a numerados $1, $2...
+ * Normaliza nombres entre corchetes [Users] a comillas dobles "Users"
+ */
+function translateQuery(sql: string, params?: Record<string, any>): { text: string; values: any[] } {
+  let text = sql;
+
+  // 1. Remover referencias al esquema dbo. (dbo.Tabla o dbo.[Tabla])
+  text = text.replace(/\bdbo\./gi, '');
+
+  // 2. Reemplazar corchetes [col] por "col"
+  text = text.replace(/\[([a-zA-Z0-9_]+)\]/g, '"$1"');
+
+  // 3. Reemplazar funciones comunes de SQL Server
+  text = text.replace(/\bGETDATE\(\)/gi, 'CURRENT_TIMESTAMP');
+  text = text.replace(/\bGETUTCDATE\(\)/gi, 'CURRENT_TIMESTAMP');
+  text = text.replace(/\bSYSUTCDATETIME\(\)/gi, 'CURRENT_TIMESTAMP');
+  text = text.replace(/\bISNULL\(/gi, 'COALESCE(');
+  text = text.replace(/\bTOP\s+(\d+)\b/gi, ''); // Se maneja con LIMIT si aplica
+
+  // 4. Remover USE [Database];
+  text = text.replace(/USE\s+["']?[a-zA-Z0-9_]+["']?;\s*/gi, '');
+
+  const values: any[] = [];
+  if (params && Object.keys(params).length > 0) {
+    let index = 1;
+    for (const [key, val] of Object.entries(params)) {
+      const regex = new RegExp(`@${key}\\b`, 'g');
+      if (regex.test(text)) {
+        text = text.replace(regex, `$${index}`);
+        values.push(val);
+        index++;
+      }
+    }
   }
 
-  async query<T = any>(sqlQuery: string, params?: Record<string, any>, targetDb?: string): Promise<T[]> {
+  return { text, values };
+}
+
+export class DatabaseService {
+  getDriver(): string {
+    return 'postgres';
+  }
+
+  async query<T = any>(sqlQuery: string, params?: Record<string, any>, _targetDb?: string): Promise<T[]> {
     try {
       const pool = await getDbPool();
-      const request = pool.request();
-
-      if (params) {
-        for (const [key, value] of Object.entries(params)) {
-          request.input(key, value);
-        }
-      }
-
-      const defaultDb = config.db?.database || process.env.SQL_SERVER_DB || 'CuadreEnv';
-      const isAlreadyTargetDb = !targetDb || targetDb.toLowerCase() === defaultDb.toLowerCase();
-      const isCreateBatch = /^\s*(CREATE|ALTER)\s+(TRIGGER|VIEW|PROCEDURE|FUNCTION)\b/i.test(sqlQuery);
-      const fullQuery = (targetDb && !isAlreadyTargetDb && !isCreateBatch) ? `USE [${targetDb}];\n${sqlQuery}` : sqlQuery;
-      const result = await request.query(fullQuery);
-      return (result.recordset || []) as T[];
+      const { text, values } = translateQuery(sqlQuery, params);
+      const result = await pool.query(text, values);
+      return (result.rows || []) as T[];
     } catch (err: any) {
       logger.error({ err: err.message, query: sqlQuery.substring(0, 120) }, '[DB] Error ejecutando consulta SQL');
       throw err;
@@ -122,23 +107,12 @@ export class DatabaseService {
     return rows.length > 0 ? rows[0] : null;
   }
 
-  async execute(sqlStatement: string, params?: Record<string, any>, targetDb?: string): Promise<number> {
+  async execute(sqlStatement: string, params?: Record<string, any>, _targetDb?: string): Promise<number> {
     try {
       const pool = await getDbPool();
-      const request = pool.request();
-
-      if (params) {
-        for (const [key, value] of Object.entries(params)) {
-          request.input(key, value);
-        }
-      }
-
-      const defaultDb = config.db?.database || process.env.SQL_SERVER_DB || 'CuadreEnv';
-      const isAlreadyTargetDb = !targetDb || targetDb.toLowerCase() === defaultDb.toLowerCase();
-      const isCreateBatch = /^\s*(CREATE|ALTER)\s+(TRIGGER|VIEW|PROCEDURE|FUNCTION)\b/i.test(sqlStatement);
-      const fullStatement = (targetDb && !isAlreadyTargetDb && !isCreateBatch) ? `USE [${targetDb}];\n${sqlStatement}` : sqlStatement;
-      const result = await request.query(fullStatement);
-      return result.rowsAffected ? result.rowsAffected[0] : 0;
+      const { text, values } = translateQuery(sqlStatement, params);
+      const result = await pool.query(text, values);
+      return result.rowCount ?? 0;
     } catch (err: any) {
       logger.error({ err: err.message, stmt: sqlStatement.substring(0, 120) }, '[DB] Error ejecutando sentencia SQL');
       throw err;
@@ -148,10 +122,9 @@ export class DatabaseService {
   async close(): Promise<void> {
     if (poolPromise) {
       const pool = await poolPromise;
-      await pool.close();
+      await pool.end();
       poolPromise = null;
-      activeDriver = 'none';
-      logger.info('[DB] Pool de SQL Server cerrado');
+      logger.info('[DB] Pool de PostgreSQL cerrado');
     }
   }
 }
