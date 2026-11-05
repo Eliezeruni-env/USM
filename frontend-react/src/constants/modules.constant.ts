@@ -280,9 +280,131 @@ export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
         name: "Vista Móvil / POS PWA",
         route: "/mobile",
         icon: "cil-devices",
-        moduleCode: "sales",
+        moduleCode: "mobile-pos",
         description: "Terminal móvil ejecutiva y POS táctil para teléfonos y tablets (/mobile)",
         section: "Principal & Métricas"
+      }
+    ]
+  },
+  {
+    section: "Funcionalidades & Botones de Caja POS",
+    items: [
+      {
+        id: "pos-sound",
+        name: "Sonido / Beeps POS",
+        route: "/pos",
+        icon: "cil-volume-high",
+        moduleCode: "pos-sound",
+        description: "Permite activar o silenciar las alertas auditivas y beeps del escáner en POS",
+        section: "Funcionalidades & Botones de Caja POS"
+      },
+      {
+        id: "pos-autoprint",
+        name: "Auto-imprimir Ticket",
+        route: "/pos",
+        icon: "cil-print",
+        moduleCode: "pos-autoprint",
+        description: "Interruptor para auto-impresión de ticket térmico al cobrar una venta",
+        section: "Funcionalidades & Botones de Caja POS"
+      },
+      {
+        id: "pos-void-history",
+        name: "Historial y Anulación Rápida",
+        route: "/pos",
+        icon: "cil-history",
+        moduleCode: "pos-void-history",
+        description: "Botón para consultar historial de ventas del turno y anular tickets",
+        section: "Funcionalidades & Botones de Caja POS"
+      },
+      {
+        id: "pos-ticket-config",
+        name: "Datos de Ticket Térmico",
+        route: "/pos",
+        icon: "cil-notes",
+        moduleCode: "pos-ticket-config",
+        description: "Configurar encabezado, RNC, dirección y pie de página del ticket",
+        section: "Funcionalidades & Botones de Caja POS"
+      },
+      {
+        id: "pos-barcodes",
+        name: "Generador de Códigos de Barra",
+        route: "/pos",
+        icon: "cil-barcode",
+        moduleCode: "pos-barcodes",
+        description: "Descargar o imprimir planilla de códigos de barra para productos",
+        section: "Funcionalidades & Botones de Caja POS"
+      },
+      {
+        id: "pos-compact-mode",
+        name: "Modo Cajero Compacto",
+        route: "/pos",
+        icon: "cil-screen-desktop",
+        moduleCode: "pos-compact-mode",
+        description: "Alternar modo compacto para pantallas táctiles de 15 pulgadas o 1366x768",
+        section: "Funcionalidades & Botones de Caja POS"
+      },
+      {
+        id: "pos-shortcuts",
+        name: "Guía de Atajos de Teclado (F1)",
+        route: "/pos",
+        icon: "cil-keyboard",
+        moduleCode: "pos-shortcuts",
+        description: "Ventana con atajos de teclado rápido para cajeros (F1)",
+        section: "Funcionalidades & Botones de Caja POS"
+      },
+      {
+        id: "pos-calculator",
+        name: "Calculadora de Caja (F3)",
+        route: "/pos",
+        icon: "cil-calculator",
+        moduleCode: "pos-calculator",
+        description: "Calculadora rápida integrada en la pantalla de cobro (F3)",
+        section: "Funcionalidades & Botones de Caja POS"
+      },
+      {
+        id: "pos-held-sales",
+        name: "Ventas en Espera y Pausar (F8/F9)",
+        route: "/pos",
+        icon: "cil-media-pause",
+        moduleCode: "pos-held-sales",
+        description: "Poner ventas en espera y pausar carritos para atender a otro cliente",
+        section: "Funcionalidades & Botones de Caja POS"
+      },
+      {
+        id: "pos-reprint",
+        name: "Reimprimir Último Ticket",
+        route: "/pos",
+        icon: "cil-print",
+        moduleCode: "pos-reprint",
+        description: "Reimprimir copia del comprobante de la última venta efectuada",
+        section: "Funcionalidades & Botones de Caja POS"
+      },
+      {
+        id: "pos-open-drawer",
+        name: "Apertura Manual de Gaveta",
+        route: "/pos",
+        icon: "cil-lock-unlocked",
+        moduleCode: "pos-open-drawer",
+        description: "Botón para enviar pulso de apertura a la gaveta de dinero",
+        section: "Funcionalidades & Botones de Caja POS"
+      },
+      {
+        id: "pos-clear-cart",
+        name: "Limpiar Carrito (F5)",
+        route: "/pos",
+        icon: "cil-trash",
+        moduleCode: "pos-clear-cart",
+        description: "Vaciar todos los artículos del carrito actual de venta (F5)",
+        section: "Funcionalidades & Botones de Caja POS"
+      },
+      {
+        id: "pos-configure-ncf",
+        name: "Configurar Comprobante Fiscal / Cliente (Paso 2)",
+        route: "/pos",
+        icon: "cil-file",
+        moduleCode: "pos-configure-ncf",
+        description: "Si se desactiva, se elimina el Paso 2 del cobro y se pasa directo a e-CF",
+        section: "Funcionalidades & Botones de Caja POS"
       }
     ]
   },
@@ -341,6 +463,24 @@ export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
         icon: "cil-building",
         moduleCode: "company-settings",
         description: "Datos fiscales, RNC, dirección, logo y parámetros de operación (/company/settings)",
+        section: "Administración & Configuración"
+      },
+      {
+        id: "system-language",
+        name: "Selector de Idioma",
+        route: "/dashboard",
+        icon: "cil-language",
+        moduleCode: "system-language",
+        description: "Permite al usuario cambiar el idioma de la plataforma (Español / Inglés)",
+        section: "Administración & Configuración"
+      },
+      {
+        id: "system-theme",
+        name: "Selector Modo Claro / Oscuro",
+        route: "/dashboard",
+        icon: "cil-moon",
+        moduleCode: "system-theme",
+        description: "Permite al usuario alternar entre el tema visual claro y oscuro",
         section: "Administración & Configuración"
       }
     ]
