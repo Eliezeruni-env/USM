@@ -73,6 +73,22 @@ function translateQuery(sql: string, params?: Record<string, any>): { text: stri
     text = text.replace(tableRegex, `"${table}"`);
   }
 
+  // 3.5. Columnas comunes con alias (ej: c.Id, u.CompanyId) que requieren comillas dobles en PostgreSQL
+  const KNOWN_COLUMNS = [
+    'Id', 'Name', 'Email', 'FirstName', 'LastName', 'CompanyId', 'UserId', 'Role',
+    'Active', 'IsDeleted', 'CreationDate', 'ModificationDate', 'CreateBy', 'ModifiedBy',
+    'PasswordHash', 'UserName', 'PhoneNumber', 'Identification', 'BirthDate', 'Gender',
+    'AllowedModulesJson', 'IsSuperUser', 'PlanName', 'PlanPrice', 'MaxEmployees',
+    'MaxTerminals', 'ExpirationDate', 'Rnc', 'Address', 'Phone', 'City', 'Country',
+    'OperatingLocation', 'IpAddress', 'Latitude', 'Longitude', 'LastLoginAt', 'LastLoginIp',
+    'CanAccessMobilePOS', 'CanChangeThemeAndLanguage', 'CanConfigureFiscalReceipt', 'CanOpenCashDrawer'
+  ];
+
+  for (const col of KNOWN_COLUMNS) {
+    const aliasColRegex = new RegExp(`(\\b[a-zA-Z0-9_]+)\\.${col}\\b(?!")`, 'g');
+    text = text.replace(aliasColRegex, `$1."${col}"`);
+  }
+
   // 4. Reemplazar funciones comunes de SQL Server
   text = text.replace(/\bGETDATE\(\)/gi, 'CURRENT_TIMESTAMP');
   text = text.replace(/\bGETUTCDATE\(\)/gi, 'CURRENT_TIMESTAMP');
@@ -82,6 +98,12 @@ function translateQuery(sql: string, params?: Record<string, any>): { text: stri
 
   // 5. Remover USE [Database];
   text = text.replace(/USE\s+["']?[a-zA-Z0-9_]+["']?;\s*/gi, '');
+
+  // 6. Normalizar comparaciones booleanas T-SQL (= 0 / = 1) para IsDeleted y Active
+  text = text.replace(/([a-zA-Z0-9_.]*)"?IsDeleted"?\s*=\s*0\b/gi, '($1"IsDeleted" = false OR $1"IsDeleted" IS NULL)');
+  text = text.replace(/([a-zA-Z0-9_.]*)"?IsDeleted"?\s*=\s*1\b/gi, '$1"IsDeleted" = true');
+  text = text.replace(/([a-zA-Z0-9_.]*)"?Active"?\s*=\s*1\b/gi, '$1"Active" = true');
+  text = text.replace(/([a-zA-Z0-9_.]*)"?Active"?\s*=\s*0\b/gi, '($1"Active" = false OR $1"Active" IS NULL)');
 
   const values: any[] = [];
   if (params && Object.keys(params).length > 0) {

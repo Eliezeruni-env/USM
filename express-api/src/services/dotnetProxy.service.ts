@@ -709,14 +709,14 @@ async function querySqlUsersAsync(forceRefresh = false): Promise<any[]> {
   try {
     const rows = await dbService.query(`
       SELECT 
-        u.Id, u.FirstName, u.LastName, u.Identification, u.Email, u.UserName,
-        u.Active, u.CompanyId, c.Name as CompanyName, u.Role, u.LastLoginAt,
-        u.IsSuperUser, u.AllowedModulesJson, u.PermissionsJson, u.CanCreateEmployees, u.PasswordHash, u.CreationDate,
-        u.CreateBy, u.ModificationDate, u.ModifiedBy, u.IsDeleted
+        u."Id", u."FirstName", u."LastName", u."Identification", u."Email", u."UserName",
+        u."Active", u."CompanyId", c."Name" as "CompanyName", u."Role", u."LastLoginAt",
+        u."IsSuperUser", u."AllowedModulesJson", u."PasswordHash", u."CreationDate",
+        u."CreateBy", u."ModificationDate", u."ModifiedBy", u."IsDeleted"
       FROM dbo.Users u
-      LEFT JOIN dbo.Companies c ON c.Id = u.CompanyId
-      WHERE (u.IsDeleted = 0 OR u.IsDeleted IS NULL)
-      ORDER BY u.Id DESC
+      LEFT JOIN dbo.Companies c ON c."Id" = u."CompanyId"
+      WHERE (u."IsDeleted" = false OR u."IsDeleted" IS NULL)
+      ORDER BY u."Id" DESC
     `, {}, "CuadreEnv");
 
     if (Array.isArray(rows) && rows.length > 0) {
@@ -1539,6 +1539,11 @@ export const dotnetProxy: any = {
     const cid = parseInt(String(companyId));
     if (!Number.isSafeInteger(cid) || cid <= 0 || !Array.isArray(modules)) return;
 
+    if (dbService.getDriver() === 'postgres') {
+      // En PostgreSQL (Supabase / EF Core), los modulos se gestionan a nivel de usuario en Users."AllowedModulesJson"
+      return;
+    }
+
     const modulesToEnable = modules.includes("*")
       ? CUADRE_ENV_ALL_ITEMS.map((m) => m.id)
       : modules.filter((m) => m && m !== "*");
@@ -1938,14 +1943,15 @@ export const dotnetProxy: any = {
     try {
       const numId = parseInt(strId, 10);
       const found = await dbService.queryOne(`
-        SELECT TOP 1
-          u.Id, u.FirstName, u.LastName, u.Identification, u.Email, u.UserName,
-          u.Active, u.CompanyId, c.Name as CompanyName, u.Role, u.LastLoginAt,
-          u.IsSuperUser, u.AllowedModulesJson, u.PermissionsJson, u.CanCreateEmployees, u.PasswordHash, u.CreationDate,
-          u.CreateBy, u.ModificationDate, u.ModifiedBy, u.IsDeleted
+        SELECT 
+          u."Id", u."FirstName", u."LastName", u."Identification", u."Email", u."UserName",
+          u."Active", u."CompanyId", c."Name" as "CompanyName", u."Role", u."LastLoginAt",
+          u."IsSuperUser", u."AllowedModulesJson", u."PasswordHash", u."CreationDate",
+          u."CreateBy", u."ModificationDate", u."ModifiedBy", u."IsDeleted"
         FROM dbo.Users u
-        LEFT JOIN dbo.Companies c ON c.Id = u.CompanyId
-        WHERE (u.Id = @numId OR LOWER(u.Identification) = LOWER(@strId) OR LOWER(u.Email) = LOWER(@strId) OR LOWER(u.UserName) = LOWER(@strId))
+        LEFT JOIN dbo.Companies c ON c."Id" = u."CompanyId"
+        WHERE (u."Id" = @numId OR LOWER(u."Identification") = LOWER(@strId) OR LOWER(u."Email") = LOWER(@strId) OR LOWER(u."UserName") = LOWER(@strId))
+        LIMIT 1
       `, { numId: isNaN(numId) ? -1 : numId, strId }, "CuadreEnv");
 
       if (found) {
@@ -1962,11 +1968,11 @@ export const dotnetProxy: any = {
           role: found.Role ?? found.role,
           lastLoginAt: found.LastLoginAt ?? found.lastLoginAt,
           isSuperUser: Boolean(found.IsSuperUser ?? found.isSuperUser),
-          canCreateEmployees: found.CanCreateEmployees !== undefined ? Boolean(found.CanCreateEmployees) : true,
-          CanCreateEmployees: found.CanCreateEmployees !== undefined ? Boolean(found.CanCreateEmployees) : true,
-          permissions: found.PermissionsJson ?? found.permissions,
-          Permissions: found.PermissionsJson ?? found.permissions,
-          PermissionsJson: found.PermissionsJson,
+          canCreateEmployees: true,
+          CanCreateEmployees: true,
+          permissions: [],
+          Permissions: [],
+          PermissionsJson: '[]',
           AllowedModulesJson: found.AllowedModulesJson ?? found.allowedModulesJson ?? found.allowedModuleJson,
           creationDate: found.CreationDate ?? found.creationDate,
           createBy: found.CreateBy ?? found.createBy,
@@ -2242,14 +2248,15 @@ export const dotnetProxy: any = {
       mockPayments.unshift(initialPayment);
     }
 
-    // Inserción y sincronización directa en la base de datos SQL Server LocalDB con Hash BCrypt nativo
+    // Inserción y sincronización directa en la base de datos PostgreSQL (Supabase) con Hash BCrypt nativo
     try {
-      const clean = (val: any) => String(val || "").replace(/'/g, "''");
-      const cidValue = company?.id ? company.id : "NULL";
-      const bDate = data.birthDate ? `'${clean(data.birthDate)}'` : "'1990-01-01'";
-      const userEmail = clean(data.email.toLowerCase());
-      const uName = clean(data.userName || data.email);
-      const perfBy = clean(performedBy?.email || "admin@cuadre.com");
+      const userEmail = String(data.email || "").trim().toLowerCase();
+      const uName = String(data.userName || data.email || "").trim();
+      const perfBy = String(performedBy?.email || "admin@cuadre.com").trim();
+      const bDate = data.birthDate ? String(data.birthDate) : "1990-01-01";
+      const userPhone = String(data.phoneNumber || data.phone || "").trim();
+      const userIdent = String(data.identification || "").trim();
+      const userGender = data.gender === "Masculino" ? "M" : (data.gender || "F");
 
       // Resolver módulos explícitos para AllowedModulesJson
       const requestedModules = readModuleAssignment(data);
@@ -2263,7 +2270,6 @@ export const dotnetProxy: any = {
         modulesToSave = [];
       }
       const modulesJsonStr = JSON.stringify(modulesToSave || []);
-      const modulesJsonSql = `N'${clean(modulesJsonStr)}'`;
 
       newUser.allowedModules = modulesToSave;
       newUser.modules = modulesToSave;
@@ -2272,82 +2278,142 @@ export const dotnetProxy: any = {
       newUser.allowedModulesJson = modulesJsonStr;
       newUser.AllowedModulesJson = modulesJsonStr;
 
-      const identVal = clean(data.identification || "");
-      const identSqlInsert = identVal ? `N'${identVal}'` : "NULL";
-      const identSqlUpdate = identVal ? `Identification = N'${identVal}',` : "";
-
-      const canCreateEmp = data.canCreateEmployees !== undefined
-        ? (data.canCreateEmployees === true || data.canCreateEmployees === 'true' || data.canCreateEmployees === 1 ? 1 : 0)
-        : (data.CanCreateEmployees !== undefined ? (data.CanCreateEmployees === 1 || data.CanCreateEmployees === true ? 1 : 0) : 1);
-      newUser.canCreateEmployees = canCreateEmp === 1;
-      newUser.CanCreateEmployees = canCreateEmp === 1;
-
-      const permsArray = Array.isArray(data.permissions)
-        ? data.permissions
-        : (Array.isArray(data.Permissions) ? data.Permissions : []);
-      const permsJsonSql = permsArray.length > 0 ? `N'${clean(JSON.stringify(permsArray))}'` : "NULL";
-      newUser.permissions = permsArray;
-      newUser.Permissions = permsArray;
-      newUser.PermissionsJson = permsArray.length > 0 ? JSON.stringify(permsArray) : null;
-
-      const sqlUpsert = `
-        IF EXISTS (SELECT 1 FROM dbo.Users WHERE Email = N'${userEmail}')
-        BEGIN
-          UPDATE dbo.Users
-          SET FirstName = N'${clean(fName)}',
-              LastName = N'${clean(lName)}',
-              ${identSqlUpdate}
-              Gender = '${data.gender === "Masculino" ? "M" : "F"}',
-              PasswordHash = N'${passwordHash}',
-              PhoneNumber = N'${clean(data.phoneNumber || "")}',
-              BirthDate = ${bDate},
-              UserName = N'${uName}',
-              Active = 1,
-              IsDeleted = 0,
-              ModificationDate = GETDATE(),
-              ModifiedBy = N'${perfBy}',
-              CompanyId = ${cidValue},
-              Role = N'${clean(newUser.role)}',
-              IsSuperUser = ${isSuper ? 1 : 0},
-              AllowedModulesJson = ${modulesJsonSql},
-              PermissionsJson = ${permsJsonSql},
-              CanCreateEmployees = ${canCreateEmp}
-          WHERE Email = N'${userEmail}';
-        END
-        ELSE
-        BEGIN
-          INSERT INTO dbo.Users (
-            FirstName, LastName, Identification, Gender, Email, PasswordHash,
-            PhoneNumber, BirthDate, UserName, CreationDate, Active, IsDeleted,
-            CreateBy, CompanyId, Role, IsSuperUser, AllowedModulesJson,
-            PermissionsJson, CanCreateEmployees
-          ) VALUES (
-            N'${clean(fName)}', N'${clean(lName)}', ${identSqlInsert}, '${data.gender === "Masculino" ? "M" : "F"}',
-            N'${userEmail}', N'${passwordHash}', N'${clean(data.phoneNumber || "")}', ${bDate},
-            N'${uName}', GETDATE(), 1, 0,
-            N'${perfBy}',
-            ${cidValue}, N'${clean(newUser.role)}', ${isSuper ? 1 : 0}, ${modulesJsonSql},
-            ${permsJsonSql}, ${canCreateEmp}
+      // Asegurar que company?.id exista en la BD de Companies
+      let validCompanyId: number = 1;
+      if (company && company.id && Number(company.id) > 0) {
+        try {
+          const compCheck = await dbService.queryOne(
+            `SELECT "Id" FROM dbo.Companies WHERE "Id" = @cid AND "Active" = true AND "IsDeleted" = false`,
+            { cid: Number(company.id) },
+            "CuadreEnv"
           );
-        END
-      `;
-
-      // 1. Ejecutar en CuadreEnv (base activa principal del SaaS)
-      executeSql(sqlUpsert, "CuadreEnv");
-
-      // 3. Consultar el Id real de la base de datos
-      const rows = querySql(
-        `SELECT TOP 1 Id FROM dbo.Users WHERE Email = N'${userEmail}'`,
-        "CuadreEnv",
-      );
-      if (rows && rows[0]?.Id) {
-        newUser.id = Number(rows[0].Id);
+          if (compCheck && (compCheck.Id || compCheck.id)) {
+            validCompanyId = Number(compCheck.Id || compCheck.id);
+          } else {
+            validCompanyId = 1;
+          }
+        } catch (_) {
+          validCompanyId = Number(company.id) || 1;
+        }
       }
+      newUser.companyId = validCompanyId;
+
+      // Buscar si el usuario ya existe en Supabase PostgreSQL
+      const existingUserRow = await dbService.queryOne(
+        `SELECT "Id", "Email" FROM dbo.Users WHERE LOWER("Email") = LOWER(@email)`,
+        { email: userEmail },
+        "CuadreEnv"
+      );
+
+      if (existingUserRow && (existingUserRow.Id || existingUserRow.id)) {
+        const existingId = Number(existingUserRow.Id || existingUserRow.id);
+        await dbService.execute(`
+          UPDATE dbo.Users
+          SET "FirstName" = @fName,
+              "LastName" = @lName,
+              "Identification" = @ident,
+              "Gender" = @gender,
+              "PasswordHash" = @passwordHash,
+              "PhoneNumber" = @phone,
+              "BirthDate" = @birthDate,
+              "UserName" = @userName,
+              "Active" = true,
+              "IsDeleted" = false,
+              "ModificationDate" = CURRENT_TIMESTAMP,
+              "ModifiedBy" = @perfBy,
+              "CompanyId" = @companyId,
+              "Role" = @role,
+              "IsSuperUser" = @isSuper,
+              "AllowedModulesJson" = @modulesJson
+          WHERE "Id" = @existingId
+        `, {
+          fName,
+          lName,
+          ident: userIdent || null,
+          gender: userGender,
+          passwordHash,
+          phone: userPhone,
+          birthDate: bDate,
+          userName: uName,
+          perfBy,
+          companyId: validCompanyId,
+          role: newUser.role,
+          isSuper: isSuper ? true : false,
+          modulesJson: modulesJsonStr,
+          existingId
+        }, "CuadreEnv");
+        newUser.id = existingId;
+      } else {
+        const insertRes = await dbService.query(`
+          INSERT INTO dbo.Users (
+            "FirstName", "LastName", "Identification", "Gender", "Email", "PasswordHash",
+            "PhoneNumber", "BirthDate", "UserName", "CreationDate", "Active", "IsDeleted",
+            "CreateBy", "ModifiedBy", "CompanyId", "Role", "IsSuperUser", "AllowedModulesJson",
+            "Country",
+            "CanAccessMobilePOS", "CanChangeThemeAndLanguage", "CanConfigureFiscalReceipt", "CanOpenCashDrawer"
+          ) VALUES (
+            @fName, @lName, @ident, @gender, @email, @passwordHash,
+            @phone, @birthDate, @userName, CURRENT_TIMESTAMP, true, false,
+            @perfBy, @perfBy, @companyId, @role, @isSuper, @modulesJson,
+            @country,
+            @canMobile, true, true, false
+          ) RETURNING "Id"
+        `, {
+          fName,
+          lName,
+          ident: userIdent || null,
+          gender: userGender,
+          email: userEmail,
+          passwordHash,
+          phone: userPhone,
+          birthDate: bDate,
+          userName: uName,
+          perfBy,
+          companyId: validCompanyId,
+          role: newUser.role,
+          isSuper: isSuper ? true : false,
+          modulesJson: modulesJsonStr,
+          country: data.country || 'República Dominicana',
+          canMobile: modulesToSave.includes('mobile-pos') || modulesToSave.includes('*')
+        }, "CuadreEnv");
+
+        if (insertRes && (insertRes[0]?.Id || insertRes[0]?.id)) {
+          newUser.id = Number(insertRes[0].Id || insertRes[0].id);
+        }
+      }
+
+      // Asegurar membresía en UserCompanies
+      if (newUser.id && validCompanyId) {
+        try {
+          const uc = await dbService.queryOne(
+            `SELECT "Id" FROM dbo.UserCompanies WHERE "UserId" = @uId AND "CompanyId" = @cId`,
+            { uId: newUser.id, cId: validCompanyId },
+            "CuadreEnv"
+          );
+          if (!uc) {
+            await dbService.execute(`
+              INSERT INTO dbo.UserCompanies (
+                "UserId", "CompanyId", "Role", "IsDefault", "CreationDate", "Active", "IsDeleted", "CreateBy", "ModifiedBy"
+              ) VALUES (
+                @uId, @cId, @role, true, CURRENT_TIMESTAMP, true, false, @perfBy, @perfBy
+              )
+            `, {
+              uId: newUser.id,
+              cId: validCompanyId,
+              role: newUser.role,
+              perfBy
+            }, "CuadreEnv");
+          }
+        } catch (ucErr: any) {
+          logger.warn({ err: ucErr.message }, "[DotnetProxy] Aviso asegurando UserCompanies");
+        }
+      }
+
       invalidateUsersCache();
     } catch (dbErr: any) {
       logger.error(
         { err: dbErr.message },
-        "[DotnetProxy] Fallo en inserción de usuario en base de datos",
+        "[DotnetProxy] Fallo en inserción de usuario en PostgreSQL (Supabase)",
       );
       if (
         process.env.NODE_ENV === "production" ||
@@ -2386,18 +2452,9 @@ export const dotnetProxy: any = {
   async ensureTenantSchema() {
     try {
       const ddl = `
-        IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Companies') AND name = 'MaxEmployees')
-        BEGIN
-          ALTER TABLE dbo.Companies ADD MaxEmployees INT NULL DEFAULT 10;
-        END;
-        IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Companies') AND name = 'MaxTerminals')
-        BEGIN
-          ALTER TABLE dbo.Companies ADD MaxTerminals INT NULL DEFAULT 2;
-        END;
-        IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Companies') AND name = 'ExpirationDate')
-        BEGIN
-          ALTER TABLE dbo.Companies ADD ExpirationDate DATETIME2 NULL;
-        END;
+        ALTER TABLE "Companies" ADD COLUMN IF NOT EXISTS "MaxEmployees" INT NULL DEFAULT 10;
+        ALTER TABLE "Companies" ADD COLUMN IF NOT EXISTS "MaxTerminals" INT NULL DEFAULT 2;
+        ALTER TABLE "Companies" ADD COLUMN IF NOT EXISTS "ExpirationDate" TIMESTAMP WITH TIME ZONE NULL;
       `;
       await dbService.execute(ddl, undefined, "CuadreEnv");
     } catch (err: any) {
@@ -2425,66 +2482,57 @@ export const dotnetProxy: any = {
     const expDateVal = expirationDate ? `'${clean(expirationDate)}'` : 'NULL';
     const perfBy = clean(user?.email || 'admin@cuadre.com');
 
-    let newCompanyId =
-      companiesList.length > 0
-        ? Math.max(...companiesList.map((c) => c.id)) + 1
-        : 1;
+    let newCompanyId = 1;
 
     try {
       const insertResult = await dbService.query(`
         INSERT INTO dbo.Companies (
-          Name, Rnc, Address, Phone, Email, PlanName, PlanPrice,
-          MaxEmployees, MaxTerminals, ExpirationDate,
-          Active, IsDeleted, CreationDate, CreateBy, ModifiedBy
+          "Name", "Rnc", "Address", "Phone", "Email",
+          "MaxEmployees", "MaxTerminals", "ExpirationDate",
+          "Active", "IsDeleted", "CreationDate", "CreateBy", "ModifiedBy"
         ) VALUES (
           @name, @rnc, @address, @phone, @email,
-          @planName, @planPrice, @maxEmployees, @maxTerminals, ${expDateVal},
-          1, 0, SYSUTCDATETIME(), @perfBy, @perfBy
-        );
-        SELECT SCOPE_IDENTITY() AS Id;
+          @maxEmployees, @maxTerminals, ${expDateVal},
+          true, false, CURRENT_TIMESTAMP, @perfBy, @perfBy
+        ) RETURNING "Id";
       `, {
         name: compName,
         rnc: dto.rnc || null,
         address: dto.address || null,
         phone: dto.phone || null,
         email: dto.email || user?.email || null,
-        planName,
-        planPrice,
         maxEmployees,
         maxTerminals,
         perfBy
       }, "CuadreEnv");
 
-      if (insertResult && insertResult[0]?.Id) {
-        newCompanyId = Number(insertResult[0].Id);
+      if (insertResult && (insertResult[0]?.Id || insertResult[0]?.id)) {
+        newCompanyId = Number(insertResult[0].Id || insertResult[0].id);
       }
     } catch (dbErr: any) {
-      logger.warn({ err: dbErr.message }, "[DotnetProxy] Error insertando Company en SQL Server, intentando inserción base");
+      logger.warn({ err: dbErr.message }, "[DotnetProxy] Error insertando Company en PostgreSQL, usando fallback");
       try {
         const fallbackInsert = await dbService.query(`
           INSERT INTO dbo.Companies (
-            Name, Rnc, Address, Phone, Email, PlanName, PlanPrice,
-            Active, IsDeleted, CreationDate, CreateBy, ModifiedBy
+            "Name", "Rnc", "Address", "Phone", "Email",
+            "Active", "IsDeleted", "CreationDate", "CreateBy", "ModifiedBy"
           ) VALUES (
             @name, @rnc, @address, @phone, @email,
-            @planName, @planPrice, 1, 0, SYSUTCDATETIME(), @perfBy, @perfBy
-          );
-          SELECT SCOPE_IDENTITY() AS Id;
+            true, false, CURRENT_TIMESTAMP, @perfBy, @perfBy
+          ) RETURNING "Id";
         `, {
           name: compName,
           rnc: dto.rnc || null,
           address: dto.address || null,
           phone: dto.phone || null,
           email: dto.email || user?.email || null,
-          planName,
-          planPrice,
           perfBy
         }, "CuadreEnv");
-        if (fallbackInsert && fallbackInsert[0]?.Id) {
-          newCompanyId = Number(fallbackInsert[0].Id);
+        if (fallbackInsert && (fallbackInsert[0]?.Id || fallbackInsert[0]?.id)) {
+          newCompanyId = Number(fallbackInsert[0].Id || fallbackInsert[0].id);
         }
       } catch (err2: any) {
-        logger.warn({ err: err2.message }, "[DotnetProxy] Fallback memoria para Company");
+        logger.error({ err: err2.message }, "[DotnetProxy] Fallo total insertando Company");
       }
     }
 
@@ -2528,23 +2576,27 @@ export const dotnetProxy: any = {
       }
 
       try {
-        const uEmail = clean(user.email);
+        const uEmail = String(user.email || '').toLowerCase().trim();
         await dbService.execute(
-          `UPDATE dbo.Users SET CompanyId = @companyId WHERE Email = @email`,
+          `UPDATE dbo.Users SET "CompanyId" = @companyId WHERE LOWER("Email") = LOWER(@email)`,
           { companyId: newCompany.id, email: uEmail },
           "CuadreEnv"
         );
         if (userId) {
-          await dbService.execute(`
-            IF EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'UserCompanies')
-            BEGIN
-              IF NOT EXISTS (SELECT 1 FROM dbo.UserCompanies WHERE UserId = @userId AND CompanyId = @companyId)
-              BEGIN
-                INSERT INTO dbo.UserCompanies (UserId, CompanyId, Role, IsDefault, CreationDate, Active, IsDeleted)
-                VALUES (@userId, @companyId, 'Admin', 1, SYSUTCDATETIME(), 1, 0);
-              END
-            END
-          `, { userId, companyId: newCompany.id }, "CuadreEnv");
+          const ucExists = await dbService.queryOne(
+            `SELECT "Id" FROM dbo.UserCompanies WHERE "UserId" = @userId AND "CompanyId" = @companyId`,
+            { userId, companyId: newCompany.id },
+            "CuadreEnv"
+          );
+          if (!ucExists) {
+            await dbService.execute(`
+              INSERT INTO dbo.UserCompanies (
+                "UserId", "CompanyId", "Role", "IsDefault", "CreationDate", "Active", "IsDeleted", "CreateBy", "ModifiedBy"
+              ) VALUES (
+                @userId, @companyId, 'Admin', true, CURRENT_TIMESTAMP, true, false, @perfBy, @perfBy
+              )
+            `, { userId, companyId: newCompany.id, perfBy }, "CuadreEnv");
+          }
         }
       } catch (_) {}
     }
@@ -2560,43 +2612,59 @@ export const dotnetProxy: any = {
 
       try {
         const existingUsers = await dbService.query(
-          `SELECT Id FROM dbo.Users WHERE Email = @email`,
-          { email: targetAdminEmail },
+          `SELECT "Id" FROM dbo.Users WHERE LOWER("Email") = LOWER(@email)`,
+          { email: targetAdminEmail.toLowerCase().trim() },
           'CuadreEnv'
         );
 
         if (existingUsers && existingUsers.length > 0) {
-          const uId = existingUsers[0].Id;
+          const uId = existingUsers[0].Id || existingUsers[0].id;
           await dbService.execute(
-            `UPDATE dbo.Users SET CompanyId = @companyId, Role = 'Admin', Active = 1 WHERE Id = @uId`,
+            `UPDATE dbo.Users SET "CompanyId" = @companyId, "Role" = 'Admin', "Active" = true WHERE "Id" = @uId`,
             { companyId: newCompany.id, uId },
             'CuadreEnv'
           );
         } else {
-          await dbService.execute(`
+          const insertedAdmin = await dbService.query(`
             INSERT INTO dbo.Users (
-              FirstName, LastName, Identification, Email, UserName, PasswordHash,
-              PhoneNumber, BirthDate, Gender,
-              Active, CompanyId, Role, IsSuperUser, AllowedModulesJson, IsDeleted,
-              CreationDate, CreateBy, ModifiedBy
+              "FirstName", "LastName", "Identification", "Email", "UserName", "PasswordHash",
+              "PhoneNumber", "BirthDate", "Gender", "Country",
+              "Active", "CompanyId", "Role", "IsSuperUser", "AllowedModulesJson", "IsDeleted",
+              "CreationDate", "CreateBy", "ModifiedBy",
+              "CanAccessMobilePOS", "CanChangeThemeAndLanguage", "CanConfigureFiscalReceipt", "CanOpenCashDrawer"
             ) VALUES (
               @firstName, @lastName, @ident, @email, @userName, @passwordHash,
-              @phone, @birthDate, @gender,
-              1, @companyId, 'Admin', 0, '["*"]', 0,
-              SYSUTCDATETIME(), 'System', 'System'
-            )
+              @phone, @birthDate, @gender, @country,
+              true, @companyId, 'Admin', false, '["*"]', false,
+              CURRENT_TIMESTAMP, 'System', 'System',
+              true, true, true, false
+            ) RETURNING "Id"
           `, {
             firstName: adminFirstName,
             lastName: adminLastName,
             ident: dto.rnc || '001-0000000-0',
-            email: targetAdminEmail,
+            email: targetAdminEmail.toLowerCase().trim(),
             userName: targetAdminEmail.split('@')[0],
             passwordHash: hash,
             phone: dto.phone || '(809) 555-0101',
             birthDate: '1990-01-01',
             gender: 'M',
+            country: 'República Dominicana',
             companyId: newCompany.id
           }, 'CuadreEnv');
+
+          if (insertedAdmin && (insertedAdmin[0]?.Id || insertedAdmin[0]?.id)) {
+            const adminId = Number(insertedAdmin[0].Id || insertedAdmin[0].id);
+            try {
+              await dbService.execute(`
+                INSERT INTO dbo.UserCompanies (
+                  "UserId", "CompanyId", "Role", "IsDefault", "CreationDate", "Active", "IsDeleted", "CreateBy", "ModifiedBy"
+                ) VALUES (
+                  @userId, @companyId, 'Admin', true, CURRENT_TIMESTAMP, true, false, 'System', 'System'
+                )
+              `, { userId: adminId, companyId: newCompany.id }, "CuadreEnv");
+            } catch (_) {}
+          }
         }
 
         // Enviar correo de bienvenida con credenciales
@@ -2633,77 +2701,96 @@ export const dotnetProxy: any = {
 
   async seedTenantDefaults(companyId: number, compName: string, compRnc: string, compPhone: string, compEmail: string, compAddr: string, perfBy: string) {
     try {
-      const sqlSeed = `
-        -- 1. Almacén Principal
-        IF NOT EXISTS (SELECT 1 FROM dbo.Warehouses WHERE CompanyId = ${companyId})
-        BEGIN
-          INSERT INTO dbo.Warehouses (Name, CompanyId, Active, IsDeleted, CreationDate, CreateBy, ModifiedBy)
-          VALUES (N'Almacén Principal', ${companyId}, 1, 0, SYSUTCDATETIME(), N'${perfBy}', N'${perfBy}');
-        END;
-
-        -- 2. Caja Registradora Principal
-        IF NOT EXISTS (SELECT 1 FROM dbo.CashRegisters WHERE CompanyId = ${companyId})
-        BEGIN
-          INSERT INTO dbo.CashRegisters (
-            CompanyId, OpeningAmount, InitialAmount, Status, IsOpen, OpenedAt, CreationDate, CreateBy, ModifiedBy, Active, IsDeleted
-          ) VALUES (
-            ${companyId}, 0.00, 0.00, 0, 0, SYSUTCDATETIME(), SYSUTCDATETIME(), N'${perfBy}', N'${perfBy}', 1, 0
+      // 1. Almacén Principal
+      try {
+        const existingWh = await dbService.queryOne(
+          `SELECT "Id" FROM dbo.Warehouses WHERE "CompanyId" = @companyId`,
+          { companyId },
+          "CuadreEnv"
+        );
+        if (!existingWh) {
+          await dbService.execute(
+            `INSERT INTO dbo.Warehouses ("Name", "CompanyId", "Active", "IsDeleted", "CreationDate", "CreateBy", "ModifiedBy")
+             VALUES (@name, @companyId, true, false, CURRENT_TIMESTAMP, @perfBy, @perfBy)`,
+            { name: 'Almacén Principal', companyId, perfBy },
+            "CuadreEnv"
           );
-        END;
+        }
+      } catch (whErr: any) {
+        logger.warn({ err: whErr.message }, "[DotnetProxy] Warning seeding Warehouse");
+      }
 
-        -- 3. Tenant Regional Settings
-        IF EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'TenantSettings')
-        BEGIN
-          IF NOT EXISTS (SELECT 1 FROM dbo.TenantSettings WHERE CompanyId = ${companyId})
-          BEGIN
-            INSERT INTO dbo.TenantSettings (
-              CompanyId, MeasurementSystem, DefaultWeightUnit, DefaultVolumeUnit,
-              EnableBulkPackagingConversion, AllowFractionalSales, DisallowServicesInPos, CreatedAt, UpdatedAt
-            ) VALUES (
-              ${companyId}, 'Imperial', 'lb', 'gal', 1, 1, 1, SYSUTCDATETIME(), SYSUTCDATETIME()
-            );
-          END;
-        END;
+      // 2. Caja Registradora Principal
+      try {
+        const existingCr = await dbService.queryOne(
+          `SELECT "Id" FROM dbo.CashRegisters WHERE "CompanyId" = @companyId`,
+          { companyId },
+          "CuadreEnv"
+        );
+        if (!existingCr) {
+          await dbService.execute(
+            `INSERT INTO dbo.CashRegisters (
+               "CompanyId", "OpeningAmount", "InitialAmount", "Status", "IsOpen", "OpenedAt", "IsImmutable",
+               "CreationDate", "CreateBy", "ModifiedBy", "Active", "IsDeleted"
+             ) VALUES (
+               @companyId, 0.00, 0.00, 0, false, CURRENT_TIMESTAMP, false,
+               CURRENT_TIMESTAMP, @perfBy, @perfBy, true, false
+             )`,
+            { companyId, perfBy },
+            "CuadreEnv"
+          );
+        }
+      } catch (crErr: any) {
+        logger.warn({ err: crErr.message }, "[DotnetProxy] Warning seeding CashRegister");
+      }
 
-        -- 4. Company Settings
-        IF EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'CompanySettings')
-        BEGIN
-          IF NOT EXISTS (SELECT 1 FROM dbo.CompanySettings WHERE CompanyId = ${companyId})
-          BEGIN
-            INSERT INTO dbo.CompanySettings (
-              CompanyId, CommercialName, Currency, DefaultTaxPercentage, TimeZone,
-              CreditDaysLimit, BlockSalesIfOverdue, AllowNegativeStock,
-              CashToleranceAmount, DefaultCashRegisterId, EnableFastServiceBilling,
-              CreationDate, CreateBy, ModifiedBy, Active, IsDeleted
-            ) VALUES (
-              ${companyId}, N'${compName}', 'DOP', 18.00, 'America/Santo_Domingo',
-              30, 0, 0,
-              50.00, NULL, 1,
-              SYSUTCDATETIME(), N'${perfBy}', N'${perfBy}', 1, 0
-            );
-          END;
-        END;
+      // 3. Company Settings
+      try {
+        const existingCs = await dbService.queryOne(
+          `SELECT "Id" FROM dbo.CompanySettings WHERE "CompanyId" = @companyId`,
+          { companyId },
+          "CuadreEnv"
+        );
+        if (!existingCs) {
+          await dbService.execute(
+            `INSERT INTO dbo.CompanySettings (
+               "CompanyId", "CommercialName", "Currency", "DefaultTaxPercentage", "TimeZone",
+               "CreditDaysLimit", "BlockSalesIfOverdue", "AllowNegativeStock",
+               "CashToleranceAmount", "InvoiceNumberFormat", "DefaultStockAlertThreshold",
+               "TicketShowQr", "CreationDate", "CreateBy", "ModifiedBy", "Active", "IsDeleted"
+             ) VALUES (
+               @companyId, @compName, 'DOP', 18.00, 'America/Santo_Domingo',
+               30, false, false,
+               50.00, 'F{NUMBER:6}', 5,
+               true, CURRENT_TIMESTAMP, @perfBy, @perfBy, true, false
+             )`,
+            { companyId, compName: compName || 'Mi Empresa', perfBy },
+            "CuadreEnv"
+          );
+        }
+      } catch (csErr: any) {
+        logger.warn({ err: csErr.message }, "[DotnetProxy] Warning seeding CompanySettings");
+      }
 
-        -- 5. Secuencias de Facturación
-        IF EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'InvoiceSequences')
-        BEGIN
-          IF NOT EXISTS (SELECT 1 FROM dbo.InvoiceSequences WHERE CompanyId = ${companyId})
-          BEGIN
-            INSERT INTO dbo.InvoiceSequences (CompanyId, LastFolio, CreationDate, CreateBy, ModifiedBy, Active, IsDeleted)
-            VALUES (${companyId}, 1, SYSUTCDATETIME(), N'${perfBy}', N'${perfBy}', 1, 0);
-          END;
-        END;
+      // 4. Secuencias de Facturación
+      try {
+        const existingSeq = await dbService.queryOne(
+          `SELECT "Id" FROM dbo.InvoiceSequences WHERE "CompanyId" = @companyId`,
+          { companyId },
+          "CuadreEnv"
+        );
+        if (!existingSeq) {
+          await dbService.execute(
+            `INSERT INTO dbo.InvoiceSequences ("CompanyId", "LastFolio", "CreationDate", "CreateBy", "ModifiedBy", "Active", "IsDeleted")
+             VALUES (@companyId, 1, CURRENT_TIMESTAMP, @perfBy, @perfBy, true, false)`,
+            { companyId, perfBy },
+            "CuadreEnv"
+          );
+        }
+      } catch (seqErr: any) {
+        logger.warn({ err: seqErr.message }, "[DotnetProxy] Warning seeding InvoiceSequences");
+      }
 
-        -- 6. Módulos por defecto
-        IF EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'CompanyModules')
-        BEGIN
-          INSERT INTO dbo.CompanyModules (CompanyId, ModuleCode, IsActive)
-          SELECT ${companyId}, m.Code, 1
-          FROM (VALUES ('dashboard'), ('pos'), ('sales'), ('cashregister'), ('inventory'), ('billing'), ('customers')) AS m(Code)
-          WHERE NOT EXISTS (SELECT 1 FROM dbo.CompanyModules WHERE CompanyId = ${companyId} AND ModuleCode = m.Code);
-        END;
-      `;
-      await dbService.execute(sqlSeed, undefined, "CuadreEnv");
       logger.info({ companyId }, "[DotnetProxy] Zero-touch tenant seeding executed successfully");
     } catch (err: any) {
       logger.warn({ companyId, err: err.message }, "[DotnetProxy] Warning en Zero-touch tenant seeding");
@@ -2950,7 +3037,7 @@ export const dotnetProxy: any = {
       let existsInDb = false;
       try {
         const checkDb = await dbService.queryOne<any>(
-          "SELECT TOP 1 Id FROM dbo.Users WHERE Id = @numId",
+          `SELECT "Id" FROM dbo.Users WHERE "Id" = @numId LIMIT 1`,
           { numId },
           "CuadreEnv",
         );
@@ -2978,7 +3065,7 @@ export const dotnetProxy: any = {
 
       let modulesSqlUpdate = "";
       if (incomingModules.provided) {
-        modulesSqlUpdate = `, AllowedModulesJson = N'${String(mergedModulesJson).replace(/'/g, "''")}'`;
+        modulesSqlUpdate = `, "AllowedModulesJson" = '${String(mergedModulesJson).replace(/'/g, "''")}'`;
       }
 
       let permissionsSqlUpdate = "";
@@ -2986,14 +3073,12 @@ export const dotnetProxy: any = {
         const permsToSave = Array.isArray(data.permissions)
           ? data.permissions
           : (Array.isArray(data.Permissions) ? data.Permissions : []);
-        permissionsSqlUpdate = `, PermissionsJson = N'${JSON.stringify(permsToSave).replace(/'/g, "''")}'`;
         if (current) current.permissions = permsToSave;
       }
 
       let canCreateEmployeesSqlUpdate = "";
       if (data.canCreateEmployees !== undefined || data.CanCreateEmployees !== undefined) {
         const canVal = (data.canCreateEmployees === true || data.canCreateEmployees === 'true' || data.CanCreateEmployees === 1 || data.CanCreateEmployees === true) ? 1 : 0;
-        canCreateEmployeesSqlUpdate = `, CanCreateEmployees = ${canVal}`;
         if (current) current.canCreateEmployees = canVal === 1;
       }
 
@@ -3001,12 +3086,11 @@ export const dotnetProxy: any = {
       let newPasswordHash: string | null = null;
       if (data.password && String(data.password).trim() !== "") {
         newPasswordHash = bcrypt.hashSync(String(data.password).trim(), 10);
-        passwordSqlUpdate = `, PasswordHash = N'${newPasswordHash.replace(/'/g, "''")}'`;
+        passwordSqlUpdate = `, "PasswordHash" = '${newPasswordHash.replace(/'/g, "''")}'`;
       }
 
       if (existsInDb) {
-        const updateSqlCuadre = `UPDATE Users SET FirstName = N'${cleanFn}', LastName = N'${cleanLn}', Role = N'${role}', CompanyId = ${cidSql}, PhoneNumber = N'${phone}', Identification = N'${ident}', Email = N'${email}', Gender = '${gender}', ModificationDate = GETDATE(), ModifiedBy = N'${modBySql}'${modulesSqlUpdate}${permissionsSqlUpdate}${canCreateEmployeesSqlUpdate}${passwordSqlUpdate} WHERE Id = ${numId};`;
-        const updateSqlOnion = `UPDATE Users SET FirstName = N'${cleanFn}', LastName = N'${cleanLn}', Role = N'${role}', CompanyId = ${cidSql}, PhoneNumber = N'${phone}', Identification = N'${ident}', Email = N'${email}', Gender = '${gender}', ModificationDate = GETDATE(), ModifiedBy = N'${modBySql}'${modulesSqlUpdate}${permissionsSqlUpdate}${canCreateEmployeesSqlUpdate}${passwordSqlUpdate} WHERE Id = ${numId};`;
+        const updateSqlCuadre = `UPDATE dbo.Users SET "FirstName" = '${cleanFn}', "LastName" = '${cleanLn}', "Role" = '${role}', "CompanyId" = ${cidSql}, "PhoneNumber" = '${phone}', "Identification" = '${ident}', "Email" = '${email}', "Gender" = '${gender}', "ModificationDate" = CURRENT_TIMESTAMP, "ModifiedBy" = '${modBySql}'${modulesSqlUpdate}${passwordSqlUpdate} WHERE "Id" = ${numId};`;
 
         try {
           await dbService.execute(updateSqlCuadre, undefined, "CuadreEnv");
@@ -3040,24 +3124,25 @@ export const dotnetProxy: any = {
 
         const insertSql = `
           INSERT INTO dbo.Users (
-            FirstName, LastName, Identification, Gender, Email, PasswordHash,
-            PhoneNumber, BirthDate, UserName, CreationDate, Active, IsDeleted,
-            CreateBy, ModifiedBy, CompanyId, Role, IsSuperUser, AllowedModulesJson,
-            PermissionsJson, CanCreateEmployees
+            "FirstName", "LastName", "Identification", "Gender", "Email", "PasswordHash",
+            "PhoneNumber", "BirthDate", "UserName", "CreationDate", "Active", "IsDeleted",
+            "CreateBy", "ModifiedBy", "CompanyId", "Role", "IsSuperUser", "AllowedModulesJson",
+            "Country",
+            "CanAccessMobilePOS", "CanChangeThemeAndLanguage", "CanConfigureFiscalReceipt", "CanOpenCashDrawer"
           ) VALUES (
-            N'${cleanFn}', N'${cleanLn}', N'${ident}', '${gender}', N'${email}', N'${generatedHash.replace(/'/g, "''")}',
-            N'${phone}', '1990-01-01', N'${String(data.userName || current.userName || email).replace(/'/g, "''")}',
-            GETDATE(), 1, 0, N'${modBySql}', N'${modBySql}', ${cidSql}, N'${role}', ${data.isSuperUser ? 1 : 0},
-            ${mergedModulesJson ? `N'${mergedModulesJson.replace(/'/g, "''")}'` : 'NULL'},
-            ${permsJsonToInsert}, ${canValInsert}
+            '${cleanFn}', '${cleanLn}', '${ident}', '${gender}', '${email}', '${generatedHash.replace(/'/g, "''")}',
+            '${phone}', '1990-01-01', '${String(data.userName || current.userName || email).replace(/'/g, "''")}',
+            CURRENT_TIMESTAMP, true, false, '${modBySql}', '${modBySql}', ${cidSql}, '${role}', ${data.isSuperUser ? 'true' : 'false'},
+            ${mergedModulesJson ? `'${mergedModulesJson.replace(/'/g, "''")}'` : 'NULL'},
+            'República Dominicana',
+            true, true, true, false
           );
         `;
         try {
           await dbService.execute(insertSql, undefined, "CuadreEnv");
-        } catch (_) {
-          try { executeSql(insertSql, "CuadreEnv"); } catch (e) {}
+        } catch (dbInsErr: any) {
+          logger.warn({ err: dbInsErr.message }, "[DotnetProxy] Error en inserción directa de usuario");
         }
-        try { executeSql(insertSql, "onionCrud"); } catch (_) {}
         current.passwordHash = generatedHash;
         invalidateUsersCache();
       }
@@ -3232,19 +3317,19 @@ export const dotnetProxy: any = {
 
     const cleanModBy = String(performedBy?.email || currentId || "1").replace(/'/g, "''");
 
-    // 1. Persistir cambio en SQL Server LocalDB de forma directa e inmediata
+    // 1. Persistir cambio en PostgreSQL de forma directa e inmediata
     try {
       if (resolvedNumId && resolvedNumId > 0) {
-        const updateSql = `UPDATE Users SET Active = ${active ? 1 : 0}${active ? ", IsDeleted = 0" : ""}, ModificationDate = GETDATE(), ModifiedBy = N'${cleanModBy}' WHERE Id = ${resolvedNumId};`;
-        executeSql(updateSql, "CuadreEnv");
-        try {
-          executeSql(updateSql, "onionCrud");
-        } catch (_) {}
+        await dbService.execute(
+          `UPDATE dbo.Users SET "Active" = @active, "IsDeleted" = false, "ModificationDate" = CURRENT_TIMESTAMP, "ModifiedBy" = @modBy WHERE "Id" = @numId`,
+          { active: Boolean(active), modBy: cleanModBy, numId: resolvedNumId },
+          "CuadreEnv"
+        );
       }
     } catch (err: any) {
       logger.warn(
         { err: err.message },
-        `[DotnetProxy] Error actualizando estatus en LocalDB para usuario #${id}`,
+        `[DotnetProxy] Error actualizando estatus en PostgreSQL para usuario #${id}`,
       );
     }
 
@@ -3331,16 +3416,16 @@ export const dotnetProxy: any = {
 
     try {
       if (resolvedNumId && resolvedNumId > 0) {
-        const deleteSql = `UPDATE Users SET IsDeleted = 1, Active = 0, ModificationDate = GETDATE(), ModifiedBy = N'${cleanModBy}' WHERE Id = ${resolvedNumId};`;
-        executeSql(deleteSql, "CuadreEnv");
-        try {
-          executeSql(deleteSql, "onionCrud");
-        } catch (_) {}
+        await dbService.execute(
+          `UPDATE dbo.Users SET "IsDeleted" = true, "Active" = false, "ModificationDate" = CURRENT_TIMESTAMP, "ModifiedBy" = @modBy WHERE "Id" = @numId`,
+          { modBy: cleanModBy, numId: resolvedNumId },
+          "CuadreEnv"
+        );
       }
     } catch (err: any) {
       logger.warn(
         { err: err.message },
-        `[DotnetProxy] Error eliminando usuario #${id} en LocalDB`,
+        `[DotnetProxy] Error eliminando usuario #${id} en PostgreSQL`,
       );
     }
 
@@ -3626,21 +3711,22 @@ export const dotnetProxy: any = {
       await this.ensureTenantSchema();
       let dbCompanies: any[] = [];
       try {
-        const sql = `SELECT Id AS id, Name AS name, Rnc AS rnc, Address AS address, Phone AS phone, Email AS email, PlanName AS planName, PlanPrice AS planPrice, Active AS active, IsDeleted AS isDeleted, CreationDate AS creationDate, MaxEmployees AS maxEmployees, MaxTerminals AS maxTerminals, ExpirationDate AS expirationDate FROM dbo.Companies WHERE IsDeleted = 0 ORDER BY Id DESC`;
+        const sql = `SELECT c."Id" AS id, c."Name" AS name, c."Rnc" AS rnc, c."Address" AS address, c."Phone" AS phone, c."Email" AS email, c."Active" AS active, c."IsDeleted" AS isDeleted, c."CreationDate" AS creationDate FROM dbo.Companies c WHERE c."IsDeleted" = false ORDER BY c."Id" DESC`;
         dbCompanies = await dbService.query(sql, undefined, "CuadreEnv");
       } catch {
-        const fallbackSql = `SELECT Id AS id, Name AS name, Rnc AS rnc, Address AS address, Phone AS phone, Email AS email, PlanName AS planName, PlanPrice AS planPrice, Active AS active, IsDeleted AS isDeleted, CreationDate AS creationDate FROM dbo.Companies WHERE IsDeleted = 0 ORDER BY Id DESC`;
+        const fallbackSql = `SELECT c."Id" AS id, c."Name" AS name, c."Rnc" AS rnc, c."Address" AS address, c."Phone" AS phone, c."Email" AS email, c."Active" AS active, c."IsDeleted" AS isDeleted, c."CreationDate" AS creationDate FROM dbo.Companies c WHERE c."IsDeleted" = false ORDER BY c."Id" DESC`;
         dbCompanies = await dbService.query(fallbackSql, undefined, "CuadreEnv");
       }
 
       if (Array.isArray(dbCompanies) && dbCompanies.length > 0) {
-        const usersSql = `SELECT CompanyId, COUNT(*) AS userCount FROM dbo.Users WHERE IsDeleted = 0 AND CompanyId IS NOT NULL GROUP BY CompanyId`;
+        const usersSql = `SELECT "CompanyId", COUNT(*) AS "userCount" FROM dbo.Users WHERE "IsDeleted" = false AND "CompanyId" IS NOT NULL GROUP BY "CompanyId"`;
         const countMap: Record<number, number> = {};
         try {
           const userCounts = await dbService.query(usersSql, undefined, "CuadreEnv");
           if (Array.isArray(userCounts)) {
             userCounts.forEach((c: any) => {
-              if (c.CompanyId) countMap[Number(c.CompanyId)] = Number(c.userCount || 0);
+              const compId = c.CompanyId ?? c.companyid;
+              if (compId) countMap[Number(compId)] = Number(c.userCount ?? c.usercount ?? 0);
             });
           }
         } catch (_) {}
@@ -4025,16 +4111,16 @@ export const dotnetProxy: any = {
     // reflejen en el próximo login/refresh y no se emitan JWT con claims viejos.
     try {
       const found = await dbService.queryOne(`
-        SELECT TOP 1
-          u.Id, u.FirstName, u.LastName, u.Identification, u.Email, u.UserName,
-          u.Active, u.CompanyId, c.Name as CompanyName, u.Role, u.LastLoginAt,
-          u.IsSuperUser, u.AllowedModulesJson, u.PasswordHash, u.CreationDate,
-          u.CreateBy, u.ModificationDate, u.ModifiedBy, u.IsDeleted,
-          u.TwoFactorEnabled, u.TwoFactorSecret, u.TwoFactorRecoveryCodesJson, u.TwoFactorEnabledAt
+        SELECT
+          u."Id", u."FirstName", u."LastName", u."Identification", u."Email", u."UserName",
+          u."Active", u."CompanyId", c."Name" as "CompanyName", u."Role", u."LastLoginAt",
+          u."IsSuperUser", u."AllowedModulesJson", u."PasswordHash", u."CreationDate",
+          u."CreateBy", u."ModificationDate", u."ModifiedBy", u."IsDeleted"
         FROM dbo.Users u
-        LEFT JOIN dbo.Companies c ON c.Id = u.CompanyId
-        WHERE (LOWER(u.Email) = @term OR LOWER(u.UserName) = @term)
-          AND (u.IsDeleted = 0 OR u.IsDeleted IS NULL)
+        LEFT JOIN dbo.Companies c ON c."Id" = u."CompanyId"
+        WHERE (LOWER(u."Email") = @term OR LOWER(u."UserName") = @term)
+          AND (u."IsDeleted" = false OR u."IsDeleted" IS NULL)
+        LIMIT 1
       `, { term }, "CuadreEnv");
 
       if (found) {

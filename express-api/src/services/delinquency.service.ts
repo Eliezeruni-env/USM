@@ -78,10 +78,10 @@ class DelinquencyService {
     try {
       companies = await dbService.query(`
         SELECT 
-          c.Id, c.Name, c.Email, c.PlanName, c.Active, c.IsDeleted,
-          ISNULL(c.CreationDate, GETDATE()) as CreationDate
+          c."Id", c."Name", c."Email", c."Active", c."IsDeleted",
+          COALESCE(c."CreationDate", CURRENT_TIMESTAMP) as "CreationDate"
         FROM dbo.Companies c
-        WHERE c.IsDeleted = 0
+        WHERE c."IsDeleted" = false
       `, undefined, 'CuadreEnv');
     } catch (err: any) {
       logger.warn({ err: err.message }, '[DelinquencyService] No se pudo leer dbo.Companies, usando simulación en memoria');

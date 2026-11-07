@@ -309,7 +309,6 @@ export default function UserModulesModal() {
     try {
       const isPlatformSuper =
         userForModules?.role === 'SuperAdmin' ||
-        userForModules?.role === 'Admin' ||
         Boolean((userForModules as any)?.isSuperUser);
 
       const isAllSelected =

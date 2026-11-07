@@ -51,11 +51,16 @@ router.get('/stats', async (_req: Request, res: Response) => {
 
 // GET /api/tickets - Listado de tickets / leads
 router.get('/', async (req: Request, res: Response) => {
-  const { status, search, q, businessType, page, pageSize } = req.query;
+  const { status, search, q, businessType, page, pageSize, includeWon } = req.query;
+  const isExplicitWon = status === 'won';
+  const isSpecificStatus = status && status !== 'all';
+  const shouldExcludeWon = !isExplicitWon && (!isSpecificStatus || status === 'all') && includeWon !== 'true';
+
   try {
     const response = await landingClient.get('/api/leads', {
       params: {
-        status: status && status !== 'all' ? status : undefined,
+        status: isSpecificStatus ? status : undefined,
+        excludeWon: shouldExcludeWon ? 'true' : undefined,
         search: search || q || undefined,
         businessType: businessType && businessType !== 'all' ? businessType : undefined,
         page: page ? Number(page) : 1,
@@ -74,10 +79,17 @@ router.get('/', async (req: Request, res: Response) => {
   } catch (_landingErr: any) {
     // Fallback directo y transparente a SQL Server dbo.Tickets
     try {
-      const allTickets = await dotnetProxy.getTickets({
+      let allTickets = await dotnetProxy.getTickets({
         q: (search || q) as string,
         status: status as string,
       });
+
+      if (shouldExcludeWon) {
+        allTickets = allTickets.filter((t: any) => {
+          const st = (t.status || '').toLowerCase().trim();
+          return st !== 'won' && st !== 'ganado' && st !== 'cliente';
+        });
+      }
 
       const p = page ? Math.max(1, Number(page)) : 1;
       const ps = pageSize ? Math.max(1, Number(pageSize)) : 10;

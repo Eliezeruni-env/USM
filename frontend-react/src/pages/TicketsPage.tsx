@@ -53,11 +53,11 @@ const STATUS_CONFIG: Record<
     desc: 'Demo / Cotización presentada'
   },
   won: {
-    label: 'Ganado (Cliente)',
+    label: 'Clientes Convertidos',
     bg: '#ECFDF5',
     text: '#047857',
     border: '#A7F3D0',
-    desc: 'Adquirió CuadreEnv'
+    desc: 'Escalados a usuarios / Clientes activos'
   },
   lost: {
     label: 'Descartado',
@@ -628,7 +628,7 @@ export default function TicketsPage() {
               color: selectedStatus === 'all' ? 'var(--purple)' : 'var(--ink-soft)'
             }}
           >
-            Todos ({metrics.total})
+            Prospectos Activos ({Math.max(0, metrics.total - metrics.wonCount)})
           </button>
           {Object.entries(STATUS_CONFIG).map(([stKey, cfg]) => {
             const isSelected = selectedStatus === stKey;

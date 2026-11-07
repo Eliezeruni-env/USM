@@ -6,6 +6,7 @@
         "start:backend": "npm --prefix express-api start",
         "start:frontend": "npm --prefix frontend-react preview",
         "dev": "concurrently --kill-others-on-fail --names \"BACKEND,FRONTEND\" --prefix-colors \"cyan,green\" \"npm --prefix express-api run dev\" \"npm --prefix frontend-react run dev\"",
+        "dev:all": "npm run dev",
         "dev:backend": "npm --prefix express-api run dev",
         "dev:frontend": "npm --prefix frontend-react run dev",
         "build": "npm --prefix express-api run build && npm --prefix frontend-react run build",
