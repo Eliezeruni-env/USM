@@ -270,6 +270,93 @@ app.use('/v1', satelliteOpsRoutes);
 app.use('/api/v1', satelliteOpsRoutes);
 app.use('/api', satelliteOpsRoutes);
 
+// Endpoint público para recepción de leads / solicitudes de demo desde la Landing Page
+import { getDbPool } from './services/db.service';
+app.post(['/api/leads', '/v1/api/leads', '/v1/leads'], async (req: Request, res: Response) => {
+  try {
+    const pool = await getDbPool();
+    const {
+      fullName,
+      email,
+      phone,
+      jobRole,
+      companyName,
+      rnc,
+      businessType,
+      branches,
+      registers,
+      city,
+      modules,
+      currentSystem,
+      timeline,
+      contactPref,
+      message,
+      website,
+      utm,
+      source
+    } = req.body;
+
+    // Honeypot anti-spam
+    if (website) {
+      return res.status(200).json({ ok: true, message: 'Solicitud procesada' });
+    }
+
+    if (!fullName || !email) {
+      return res.status(400).json({ ok: false, message: 'El nombre completo y correo electrónico son requeridos.' });
+    }
+
+    const modulesJson = JSON.stringify(Array.isArray(modules) ? modules : []);
+    const utmJson = utm ? JSON.stringify(utm) : null;
+    const ip = String(req.ip || req.socket.remoteAddress || '');
+    const userAgent = String(req.headers['user-agent'] || '');
+
+    const insertSql = `
+      INSERT INTO "Leads" (
+        "FullName", "Email", "Phone", "JobRole", "CompanyName", "Rnc",
+        "BusinessType", "Branches", "Registers", "City", "Modules",
+        "CurrentSystem", "Timeline", "ContactPref", "Message",
+        "Status", "CreatedAt", "UpdatedAt", "Source", "Utm", "Ip", "UserAgent"
+      ) VALUES (
+        $1, $2, $3, $4, $5, $6,
+        $7, $8, $9, $10, $11,
+        $12, $13, $14, $15,
+        'new', NOW(), NOW(), $16, $17, $18, $19
+      ) RETURNING "Id";
+    `;
+
+    const values = [
+      fullName,
+      email,
+      phone || '',
+      jobRole || null,
+      companyName || 'Empresa Prospecto',
+      rnc || null,
+      businessType || 'retail',
+      branches ? String(branches) : null,
+      registers ? String(registers) : null,
+      city || null,
+      modulesJson,
+      currentSystem || null,
+      timeline || null,
+      contactPref || 'whatsapp',
+      message || null,
+      source || 'landing',
+      utmJson,
+      ip,
+      userAgent
+    ];
+
+    const result = await pool.query(insertSql, values);
+    const newId = result.rows[0]?.Id;
+
+    logger.info({ leadId: newId, email, fullName }, '[Leads] Nueva solicitud de demo recibida');
+    return res.status(201).json({ ok: true, id: newId, message: 'Solicitud de demostración recibida exitosamente' });
+  } catch (err: any) {
+    logger.error({ err: err.message }, '[Leads] Error al registrar solicitud de demo');
+    return res.status(500).json({ ok: false, message: err.message || 'Error al procesar solicitud' });
+  }
+});
+
 // Protected API Routes
 app.use(authenticateJwt as express.RequestHandler);
 app.use('/api/users', userRoutes);

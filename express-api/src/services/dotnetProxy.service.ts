@@ -2127,6 +2127,8 @@ export const dotnetProxy: any = {
           address: data.address || null,
           phone: data.phoneNumber || data.phone || null,
           email: data.email || null,
+          initialPassword: data.password || data.initialPassword || data.temporaryPassword || "Cuadre2026!",
+          password: data.password || data.initialPassword || data.temporaryPassword || "Cuadre2026!",
           planName: selectedPlan.name,
           planPrice: selectedPlan.price
         }, performedBy);
@@ -2150,8 +2152,8 @@ export const dotnetProxy: any = {
 
     const assignedRole = data.role || (company ? "Admin" : "Employee");
 
-    // Validar límite contratado de empleados para la empresa en Tenant Hub
-    if (company && company.id > 0 && assignedRole !== 'SuperAdmin') {
+    // Validar límite contratado de empleados para la empresa en Tenant Hub (la empresa matriz #1 nunca se bloquea)
+    if (company && company.id > 1 && assignedRole !== 'SuperAdmin') {
       try {
         const currentComp = allCompaniesList.find((c: any) => c.id === company.id);
         if (currentComp) {
@@ -2382,6 +2384,15 @@ export const dotnetProxy: any = {
         }
       }
 
+      // Asegurar que PasswordHash, Active e IsDeleted queden 100% garantizados en la base de datos
+      if (newUser.id) {
+        await dbService.execute(
+          `UPDATE dbo.Users SET "PasswordHash" = @passwordHash, "Active" = true, "IsDeleted" = false WHERE "Id" = @id`,
+          { passwordHash, id: newUser.id },
+          "CuadreEnv"
+        );
+      }
+
       // Asegurar membresía en UserCompanies
       if (newUser.id && validCompanyId) {
         try {
@@ -2606,7 +2617,7 @@ export const dotnetProxy: any = {
     if (targetAdminEmail) {
       const adminFirstName = dto.adminFirstName || 'Admin';
       const adminLastName = dto.adminLastName || compName;
-      const initialPassword = dto.initialPassword || 'Admin2026!';
+      const initialPassword = dto.initialPassword || dto.password || 'Admin2026!';
       const salt = bcrypt.genSaltSync(10);
       const hash = bcrypt.hashSync(initialPassword, salt);
 
@@ -2620,8 +2631,8 @@ export const dotnetProxy: any = {
         if (existingUsers && existingUsers.length > 0) {
           const uId = existingUsers[0].Id || existingUsers[0].id;
           await dbService.execute(
-            `UPDATE dbo.Users SET "CompanyId" = @companyId, "Role" = 'Admin', "Active" = true WHERE "Id" = @uId`,
-            { companyId: newCompany.id, uId },
+            `UPDATE dbo.Users SET "CompanyId" = @companyId, "Role" = 'Admin', "Active" = true, "IsDeleted" = false, "PasswordHash" = @hash WHERE "Id" = @uId`,
+            { companyId: newCompany.id, hash, uId },
             'CuadreEnv'
           );
         } else {
@@ -3503,7 +3514,7 @@ export const dotnetProxy: any = {
     let persisted = false;
     try {
       await dbService.execute(
-        `UPDATE dbo.Users SET PasswordHash = @passwordHash, ModificationDate = SYSUTCDATETIME(), ModifiedBy = @modifiedBy WHERE Id = @userId;`,
+        `UPDATE dbo.Users SET "PasswordHash" = @passwordHash, "ModificationDate" = CURRENT_TIMESTAMP, "ModifiedBy" = @modifiedBy WHERE "Id" = @userId;`,
         { passwordHash, modifiedBy: modBy, userId: numId },
         "CuadreEnv"
       );
@@ -3637,7 +3648,7 @@ export const dotnetProxy: any = {
 
     try {
       await dbService.execute(
-        `UPDATE dbo.Users SET PasswordHash = @passwordHash, ModificationDate = GETDATE(), ModifiedBy = @modifiedBy WHERE Id = @userId;`,
+        `UPDATE dbo.Users SET "PasswordHash" = @passwordHash, "ModificationDate" = CURRENT_TIMESTAMP, "ModifiedBy" = @modifiedBy WHERE "Id" = @userId;`,
         { passwordHash: newHash, modifiedBy: modBy, userId: numId },
         "CuadreEnv"
       );

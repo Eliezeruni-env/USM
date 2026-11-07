@@ -75,6 +75,7 @@ class SessionService {
   revokeTenantSessions(companyId: number | string): void {
     if (companyId !== undefined && companyId !== null) {
       const cid = Number(companyId);
+      if (cid === 1) return; // NUNCA revocar la empresa matriz de administración
       const timestamp = Date.now();
       this.tenantRevocationTimestamps.set(String(cid), timestamp);
       this.broadcastRevocation({ companyId: cid, timestamp, reason: 'TENANT_SUSPENDED' });

@@ -79,6 +79,7 @@ class DelinquencyService {
       companies = await dbService.query(`
         SELECT 
           c."Id", c."Name", c."Email", c."Active", c."IsDeleted",
+          c."ExpirationDate",
           COALESCE(c."CreationDate", CURRENT_TIMESTAMP) as "CreationDate"
         FROM dbo.Companies c
         WHERE c."IsDeleted" = false
@@ -95,12 +96,33 @@ class DelinquencyService {
       const companyName = comp.Name || `Empresa #${companyId}`;
       const email = comp.Email || 'admin@empresa.com';
 
-      // Mock de fecha de vencimiento (30 días tras creación o fin de mes)
-      // En modo mock, podemos asumir vencimiento mensual o leer de DB si existe tabla Subscriptions
-      const created = new Date(comp.CreationDate);
-      const dueDate = new Date(created);
-      dueDate.setDate(dueDate.getDate() + 30);
+      // 1. Empresa matriz CuadreEnv, SRL (ID 1) NUNCA se suspende por morosidad
+      if (companyId === 1) {
+        result.activeCompanies++;
+        result.details.push({
+          companyId,
+          companyName,
+          daysOverdue: 0,
+          status: 'ACTIVE',
+          mode: 'FULL_ACCESS'
+        });
+        continue;
+      }
 
+      // 2. Si no tiene fecha de vencimiento explícita (ExpirationDate), se mantiene activa
+      if (!comp.ExpirationDate) {
+        result.activeCompanies++;
+        result.details.push({
+          companyId,
+          companyName,
+          daysOverdue: 0,
+          status: 'ACTIVE',
+          mode: 'FULL_ACCESS'
+        });
+        continue;
+      }
+
+      const dueDate = new Date(comp.ExpirationDate);
       const diffTime = today.getTime() - dueDate.getTime();
       const diffDays = Math.floor(diffTime / (1000 * 3600 * 24));
 
