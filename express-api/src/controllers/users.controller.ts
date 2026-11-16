@@ -712,6 +712,76 @@ export const usersController = {
     });
 
     res.json({ success: true, ...result });
+  }),
+
+  // GET /api/users/my-companies o /api/users/user-companies
+  getMyCompanies: asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const callerId = Number(req.user?.id || req.user?.userId || req.user?.sub);
+    if (!Number.isSafeInteger(callerId) || callerId <= 0) {
+      return res.status(401).json({ success: false, message: 'Usuario no autenticado.' });
+    }
+    const companies = await dotnetProxy.getUserCompanies(callerId);
+    res.json({ success: true, data: companies, companies });
+  }),
+
+  // GET /api/users/:id/companies
+  getUserCompanies: asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const targetId = Number(req.params.id);
+    if (!Number.isSafeInteger(targetId) || targetId <= 0) {
+      return res.status(400).json({ success: false, message: 'ID de usuario inválido.' });
+    }
+    const companies = await dotnetProxy.getUserCompanies(targetId);
+    res.json({ success: true, data: companies, companies });
+  }),
+
+  // POST /api/users/:id/companies
+  assignUserCompany: asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const targetId = Number(req.params.id);
+    const { companyId, role, isDefault } = req.body || {};
+    if (!Number.isSafeInteger(targetId) || targetId <= 0 || !Number.isSafeInteger(Number(companyId)) || Number(companyId) <= 0) {
+      return res.status(400).json({ success: false, message: 'Datos de usuario o empresa inválidos.' });
+    }
+
+    await dotnetProxy.assignUserCompany(targetId, Number(companyId), role || 'Employee', Boolean(isDefault), req.user?.name || 'Admin');
+    auditService.log({
+      action: 'USER_COMPANY_ASSIGNED',
+      actionLabel: 'Empresa Asignada a Usuario',
+      entityType: 'USER',
+      entityId: `USR-${targetId}`,
+      description: `Usuario ${targetId} asignado explícitamente a empresa ${companyId} con rol ${role || 'Employee'}`,
+      performedBy: req.user?.name || 'Admin',
+      userEmail: req.user?.email || 'admin@cuadreenv.com',
+      severity: 'INFO',
+      details: { targetUserId: targetId, companyId, role, isDefault }
+    });
+
+    const updated = await dotnetProxy.getUserCompanies(targetId);
+    res.json({ success: true, message: 'Empresa asignada exitosamente.', companies: updated });
+  }),
+
+  // DELETE /api/users/:id/companies/:companyId
+  revokeUserCompany: asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const targetId = Number(req.params.id);
+    const companyId = Number(req.params.companyId);
+    if (!Number.isSafeInteger(targetId) || targetId <= 0 || !Number.isSafeInteger(companyId) || companyId <= 0) {
+      return res.status(400).json({ success: false, message: 'Parámetros de usuario o empresa inválidos.' });
+    }
+
+    await dotnetProxy.revokeUserCompany(targetId, companyId, req.user?.name || 'Admin');
+    auditService.log({
+      action: 'USER_COMPANY_REVOKED',
+      actionLabel: 'Membresía Tenant Revocada',
+      entityType: 'SECURITY',
+      entityId: `USR-${targetId}-COMP-${companyId}`,
+      description: `Membresía de usuario ${targetId} en empresa ${companyId} revocada (Active=false, IsDeleted=true). Sesiones invalidadas inmediatamente.`,
+      performedBy: req.user?.name || 'Admin',
+      userEmail: req.user?.email || 'admin@cuadreenv.com',
+      severity: 'HIGH',
+      details: { targetUserId: targetId, companyId }
+    });
+
+    const remaining = await dotnetProxy.getUserCompanies(targetId);
+    res.json({ success: true, message: 'Membresía revocada y sesiones invalidadas exitosamente.', companies: remaining });
   })
 };
 

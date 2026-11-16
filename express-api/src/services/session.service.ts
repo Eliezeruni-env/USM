@@ -27,6 +27,7 @@ class SessionService {
   private revokedTokens = new Set<string>();
   private userRevocationTimestamps = new Map<string, number>();
   private tenantRevocationTimestamps = new Map<string, number>();
+  private userTenantRevocationTimestamps = new Map<string, number>();
   private userSecurityStamps = new Map<string, number>();
 
   // 2. Real-Time SSE Listeners
@@ -84,6 +85,30 @@ class SessionService {
   }
 
   /**
+   * Invalida cualquier sesión previa de un usuario en un Tenant específico al revocar/desactivar membresía
+   */
+  invalidateUserTenantSessions(userId: string | number, companyId: number | string): void {
+    if (userId !== undefined && userId !== null && companyId !== undefined && companyId !== null) {
+      const uid = String(userId);
+      const cid = Number(companyId);
+      const key = `${uid}:${cid}`;
+      const timestamp = Date.now();
+      this.userTenantRevocationTimestamps.set(key, timestamp);
+
+      // Limpiar refresh tokens en memoria asociados a este par usuario/empresa
+      for (const [token, rec] of this.refreshTokensStore.entries()) {
+        if (String(rec.userId) === uid && Number(rec.companyId) === cid) {
+          this.revokedTokens.add(token);
+          this.refreshTokensStore.delete(token);
+        }
+      }
+
+      this.broadcastRevocation({ userId: uid, companyId: cid, timestamp, reason: 'MEMBERSHIP_REVOKED' });
+      logger.info({ userId: uid, companyId: cid }, '[SessionService] Sesiones usuario-tenant invalidadas inmediatamente por revocación de membresía');
+    }
+  }
+
+  /**
    * Obtiene o incrementa el SecurityStamp de un usuario
    */
   getSecurityStamp(userId: string | number): number {
@@ -132,6 +157,15 @@ class SessionService {
         const tenantRevokedAt = this.tenantRevocationTimestamps.get(String(cid));
         if (tenantRevokedAt && issuedAtMs <= tenantRevokedAt) {
           return true;
+        }
+
+        // 4. Verificar revocación específica de membresía usuario-tenant
+        if (uid) {
+          const userTenantKey = `${uid}:${Number(cid)}`;
+          const utRevokedAt = this.userTenantRevocationTimestamps.get(userTenantKey);
+          if (utRevokedAt && issuedAtMs <= utRevokedAt) {
+            return true;
+          }
         }
       }
     }

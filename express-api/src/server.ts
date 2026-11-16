@@ -19,7 +19,7 @@ import auditRoutes from './routes/audit.routes';
 import rolesRoutes from './routes/roles.routes';
 import satelliteOpsRoutes from './routes/satelliteOps.routes';
 import { rolesController } from './controllers/roles.controller';
-import { dotnetProxy } from './services/dotnetProxy.service';
+import { dotnetProxy, setDotnetTargetOverride, getActiveDotnetTarget } from './services/dotnetProxy.service';
 import { auditService } from './services/audit.service';
 import { delinquencyService } from './services/delinquency.service';
 import { dbService } from './services/db.service';
@@ -41,7 +41,9 @@ const allowedCorsHeaders = [
   'X-Api-Key',
   'X-Device-Id',
   'Device-Id',
-  'device-id'
+  'device-id',
+  'X-Target-Api',
+  'x-target-api'
 ];
 
 const corsOriginSetting = config.corsOrigin ? config.corsOrigin.trim() : '';
@@ -124,13 +126,40 @@ const licenseRateLimiter = (req: Request, res: Response, next: NextFunction) => 
   next();
 };
 
+// Middleware para detección dinámica de API objetivo (.NET Local vs Remota/Heroku)
+app.use((req: Request, _res: Response, next: NextFunction) => {
+  const target = (req.headers['x-target-api'] || req.query.api) as string | undefined;
+  if (target) {
+    setDotnetTargetOverride(target);
+  }
+  next();
+});
+
 // Health Check
 app.get('/api/health', (_req: Request, res: Response) => {
   res.json({
     status: 'ok',
     timestamp: new Date().toISOString(),
     service: 'cuadreenv-usm-api',
-    env: config.nodeEnv
+    env: config.nodeEnv,
+    targetApi: getActiveDotnetTarget()
+  });
+});
+
+// Endpoint para consultar o cambiar el ambiente de API (.NET) desde USM
+app.get('/api/settings/target-api', (_req: Request, res: Response) => {
+  res.json({
+    success: true,
+    data: getActiveDotnetTarget()
+  });
+});
+
+app.post('/api/settings/target-api', (req: Request, res: Response) => {
+  const { target } = req.body || {};
+  setDotnetTargetOverride(target);
+  res.json({
+    success: true,
+    data: getActiveDotnetTarget()
   });
 });
 

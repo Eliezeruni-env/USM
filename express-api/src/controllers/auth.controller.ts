@@ -67,10 +67,48 @@ async function issueUserAuthSession(
   // Resolver módulos y permisos según rol y empresa en el USM
   const access = rbacService.resolveUserAccess(foundUser);
 
-  const effectiveCompanyId =
+  // Regla Multi-tenant Estricta: Cargar membresías activas y no eliminadas en UserCompanies
+  let userCompanies: any[] = foundUser.companies;
+  if (!userCompanies && foundUser.id && !foundUser.isSuperUser) {
+    userCompanies = await dotnetProxy.getUserCompanies(foundUser.id);
+  } else if (!userCompanies) {
+    userCompanies = [];
+  }
+  foundUser.companies = userCompanies;
+  foundUser.userCompanies = userCompanies;
+
+  // Si no es SuperUser y no posee membresía activa en UserCompanies, rechazar acceso
+  if (!foundUser.isSuperUser && userCompanies.length === 0) {
+    return res.status(403).json({
+      success: false,
+      code: "NO_ACTIVE_MEMBERSHIP",
+      errorCode: "NO_ACTIVE_MEMBERSHIP",
+      message: "No posee membresías activas en ninguna empresa del sistema.",
+    });
+  }
+
+  // Determinar empresa efectiva asegurando pertenencia estricta
+  let effectiveCompanyId =
     foundUser.companyId !== undefined && foundUser.companyId !== null
       ? Number(foundUser.companyId)
       : null;
+
+  if (!foundUser.isSuperUser && effectiveCompanyId !== null) {
+    const hasMembership = userCompanies.some((c: any) => Number(c.companyId || c.id) === effectiveCompanyId);
+    if (!hasMembership) {
+      const defaultCompany = userCompanies.find((c: any) => c.isDefault) || userCompanies[0];
+      effectiveCompanyId = defaultCompany ? Number(defaultCompany.companyId || defaultCompany.id) : null;
+      foundUser.companyId = effectiveCompanyId;
+      if (defaultCompany) {
+        foundUser.companyName = defaultCompany.name || defaultCompany.companyName;
+      }
+    }
+  } else if (!foundUser.isSuperUser && effectiveCompanyId === null && userCompanies.length > 0) {
+    const defaultCompany = userCompanies.find((c: any) => c.isDefault) || userCompanies[0];
+    effectiveCompanyId = Number(defaultCompany.companyId || defaultCompany.id);
+    foundUser.companyId = effectiveCompanyId;
+    foundUser.companyName = defaultCompany.name || defaultCompany.companyName;
+  }
 
   // Resolver Turno de Caja Activo del Cajero en dbo.CashSessions o dbo.CashRegisters
   let cashierSessionId: number | string | null = null;
@@ -181,6 +219,8 @@ async function issueUserAuthSession(
     claims: access.permissions,
     canCreateEmployees: access.canCreateEmployees,
     CanCreateEmployees: access.canCreateEmployees,
+    companies: userCompanies,
+    userCompanies: userCompanies,
     userType: access.canCreateEmployees
       ? "BusinessWithEmployees"
       : "SingleUser",
@@ -225,6 +265,8 @@ async function issueUserAuthSession(
     roles: [foundUser.role],
     claims: access.permissions,
     permissions: access.permissions,
+    companies: userCompanies,
+    userCompanies: userCompanies,
     user: {
       id: foundUser.id,
       userId: foundUser.id,
@@ -238,6 +280,8 @@ async function issueUserAuthSession(
       tenantId: effectiveCompanyId,
       TenantId: effectiveCompanyId,
       companyName: foundUser.companyName || null,
+      companies: userCompanies,
+      userCompanies: userCompanies,
       isSuperUser: !!foundUser.isSuperUser,
       deviceId: deviceId || null,
       cashierSessionId: cashierSessionId || null,
@@ -561,6 +605,43 @@ export const authController = {
         });
       }
 
+      // Regla Multi-tenant Estricta: Verificar membresías activas en UserCompanies
+      let userCompanies: any[] = [];
+      if (!foundUser.isSuperUser) {
+        userCompanies = await dotnetProxy.getUserCompanies(foundUser.id);
+        if (userCompanies.length === 0) {
+          sessionService.revokeToken(refreshToken);
+          return res.status(403).json({
+            success: false,
+            code: "NO_ACTIVE_MEMBERSHIP",
+            errorCode: "NO_ACTIVE_MEMBERSHIP",
+            message: "No posee membresías activas en ninguna empresa.",
+          });
+        }
+
+        const requestedCompanyId =
+          decoded.companyId !== undefined && decoded.companyId !== null
+            ? Number(decoded.companyId)
+            : (foundUser.companyId ? Number(foundUser.companyId) : null);
+
+        if (requestedCompanyId) {
+          const hasActiveMembership = userCompanies.some(
+            (c: any) => Number(c.companyId || c.id) === requestedCompanyId
+          );
+          if (!hasActiveMembership) {
+            sessionService.revokeToken(refreshToken);
+            return res.status(403).json({
+              success: false,
+              code: "COMPANY_ACCESS_DENIED",
+              errorCode: "COMPANY_ACCESS_DENIED",
+              message: "No posee una membresía activa asignada en la empresa del token solicitado.",
+            });
+          }
+        }
+      }
+      foundUser.companies = userCompanies;
+      foundUser.userCompanies = userCompanies;
+
       // Validar si la empresa fue suspendida o venció mientras el usuario tenía la sesión activa
       const tenantStatusOnRefresh = await checkCompanyTenantStatus(foundUser.companyId, foundUser.role);
       if (tenantStatusOnRefresh) {
@@ -647,6 +728,8 @@ export const authController = {
         claims: access.permissions,
         canCreateEmployees: access.canCreateEmployees,
         CanCreateEmployees: access.canCreateEmployees,
+        companies: userCompanies,
+        userCompanies: userCompanies,
         userType: access.canCreateEmployees
           ? "BusinessWithEmployees"
           : "SingleUser",
@@ -693,6 +776,8 @@ export const authController = {
         roles: [foundUser.role],
         claims: access.permissions,
         permissions: access.permissions,
+        companies: userCompanies,
+        userCompanies: userCompanies,
         user: {
           id: foundUser.id,
           userId: foundUser.id,
@@ -706,6 +791,8 @@ export const authController = {
           tenantId: effectiveCompanyId,
           TenantId: effectiveCompanyId,
           companyName: foundUser.companyName || null,
+          companies: userCompanies,
+          userCompanies: userCompanies,
           isSuperUser: !!foundUser.isSuperUser,
           deviceId: deviceId || null,
           cashierSessionId: cashierSessionId || null,
@@ -793,6 +880,13 @@ export const authController = {
     const permissions = userAny.permissions || [];
     const roles = userAny.roles || [userAny.role || "Cashier"];
 
+    let userCompanies: any[] = [];
+    if (userId && !userAny.isSuperUser) {
+      try {
+        userCompanies = await dotnetProxy.getUserCompanies(userId);
+      } catch (_) {}
+    }
+
     const user = {
       ...userAny,
       companyId: cid,
@@ -806,6 +900,8 @@ export const authController = {
       roles,
       permissions,
       claims: permissions,
+      companies: userCompanies,
+      userCompanies: userCompanies,
     };
     res.json({
       success: true,
@@ -816,8 +912,99 @@ export const authController = {
       roles,
       claims: permissions,
       permissions,
+      companies: userCompanies,
+      userCompanies: userCompanies,
       user,
     });
+  },
+
+  /**
+   * GET /api/auth/my-companies ó /api/auth/user-companies
+   * Devuelve ÚNICA Y EXCLUSIVAMENTE membresías activas y no eliminadas en UserCompanies
+   */
+  async getMyCompanies(req: AuthenticatedRequest, res: Response) {
+    try {
+      const callerId = Number(req.user?.id || req.user?.userId || req.user?.sub);
+      if (!Number.isSafeInteger(callerId) || callerId <= 0) {
+        return res.status(401).json({ success: false, message: 'Usuario no autenticado.' });
+      }
+      const companies = await dotnetProxy.getUserCompanies(callerId);
+      return res.json({ success: true, data: companies, companies });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err.message });
+    }
+  },
+
+  /**
+   * POST /api/auth/switch-company
+   * Cambio de tenant: Bajo ninguna circunstancia auto-crea relaciones.
+   * Requiere membresía explícita, activa y no eliminada en UserCompanies.
+   */
+  async switchCompany(req: AuthenticatedRequest, res: Response) {
+    try {
+      const userId = Number(req.user?.id || req.user?.userId || req.user?.sub);
+      const targetCompanyId = Number(req.body?.companyId);
+      const rawDeviceId = req.body?.deviceId || req.headers["x-device-id"] || (req.user as any)?.deviceId;
+      const deviceId = rawDeviceId ? String(rawDeviceId).trim() : null;
+
+      if (!Number.isSafeInteger(userId) || userId <= 0) {
+        return res.status(401).json({ success: false, message: 'Usuario no autenticado.' });
+      }
+
+      if (!Number.isSafeInteger(targetCompanyId) || targetCompanyId <= 0) {
+        return res.status(400).json({ success: false, message: 'ID de empresa inválido.' });
+      }
+
+      const foundUser = await dotnetProxy.getUserById(userId);
+      if (!foundUser || foundUser.active === false || foundUser.isDeleted === true) {
+        return res.status(403).json({ success: false, code: 'USER_INACTIVE', message: 'Usuario no válido o inactivo.' });
+      }
+
+      const userCompanies = await dotnetProxy.getUserCompanies(userId);
+      const isAssigned = userCompanies.some((c: any) => Number(c.companyId || c.id) === targetCompanyId);
+
+      // Regla 2: Bajo ninguna circunstancia auto-crear relaciones entre usuarios y empresas
+      if (!isAssigned && !foundUser.isSuperUser) {
+        return res.status(403).json({
+          success: false,
+          code: 'COMPANY_ACCESS_DENIED',
+          message: 'No posee una membresía activa asignada en la empresa solicitada.',
+        });
+      }
+
+      // Validar si la empresa destino está activa o suspendida
+      const tenantStatus = await checkCompanyTenantStatus(targetCompanyId, foundUser.role);
+      if (tenantStatus) {
+        return res.status(tenantStatus.status).json({
+          success: false,
+          errorCode: tenantStatus.errorCode,
+          code: tenantStatus.errorCode,
+          message: tenantStatus.message,
+        });
+      }
+
+      foundUser.companyId = targetCompanyId;
+      const targetMembership = userCompanies.find((c: any) => Number(c.companyId || c.id) === targetCompanyId);
+      if (targetMembership) {
+        foundUser.companyName = targetMembership.name || targetMembership.companyName;
+        if (targetMembership.role) {
+          foundUser.role = targetMembership.role;
+        }
+      }
+      foundUser.companies = userCompanies;
+      foundUser.userCompanies = userCompanies;
+
+      // Actualizar contexto en DB
+      await dbService.execute(
+        `UPDATE dbo."Users" SET "CompanyId" = @targetCompanyId WHERE "Id" = @userId`,
+        { targetCompanyId, userId },
+        'CuadreEnv'
+      ).catch(() => {});
+
+      return await issueUserAuthSession(foundUser, deviceId, res);
+    } catch (err: any) {
+      return res.status(500).json({ success: false, message: err.message });
+    }
   },
 
   async getMeModules(req: AuthenticatedRequest, res: Response) {

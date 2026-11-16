@@ -26,6 +26,26 @@ const api = axios.create({
   }
 });
 
+export const getApiTarget = (): 'local' | 'remote' => {
+  if (typeof window === 'undefined') return 'local';
+  const urlParams = new URLSearchParams(window.location.search);
+  const qApi = urlParams.get('api')?.toLowerCase();
+  if (qApi === 'remote' || qApi === 'prod' || qApi === 'heroku') {
+    localStorage.setItem('usm_api_target', 'remote');
+    return 'remote';
+  }
+  if (qApi === 'local') {
+    localStorage.setItem('usm_api_target', 'local');
+    return 'local';
+  }
+  return (localStorage.getItem('usm_api_target') as 'local' | 'remote') || 'local';
+};
+
+export const setApiTarget = (target: 'local' | 'remote') => {
+  localStorage.setItem('usm_api_target', target);
+  window.dispatchEvent(new CustomEvent('usm:target-changed', { detail: { target } }));
+};
+
 api.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     const customConfig = config as CustomAxiosRequestConfig;
@@ -38,6 +58,14 @@ api.interceptors.request.use(
         (customConfig.headers as any).Authorization = `Bearer ${token}`;
       }
     }
+
+    const target = getApiTarget();
+    if (customConfig.headers.set) {
+      customConfig.headers.set('X-Target-Api', target);
+    } else {
+      (customConfig.headers as any)['X-Target-Api'] = target;
+    }
+
     return customConfig;
   },
   (error: any) => Promise.reject(error)

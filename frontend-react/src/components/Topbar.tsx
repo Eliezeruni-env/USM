@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { authService } from '../services/authService';
 import { useCurrency, CURRENCY_CONFIGS, CurrencyCode } from '../context/CurrencyContext';
+import { getApiTarget, setApiTarget } from '../services/api';
+import api from '../services/api';
 import { IconLogOut, IconSearch } from './icons/FeatherIcons';
 import DemoNotificationBell from './DemoNotificationBell';
 
@@ -12,7 +14,24 @@ interface TopbarProps {
 export default function Topbar({ onLogout, onSelectView }: TopbarProps) {
   const [currentUser, setCurrentUser] = useState(authService.getCurrentUser());
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [apiTarget, setApiTargetState] = useState<'local' | 'remote'>(getApiTarget());
   const { currency, setCurrency } = useCurrency();
+
+  useEffect(() => {
+    const handleTargetChange = (e: any) => {
+      setApiTargetState(e.detail?.target || getApiTarget());
+    };
+    window.addEventListener('usm:target-changed', handleTargetChange);
+    return () => window.removeEventListener('usm:target-changed', handleTargetChange);
+  }, []);
+
+  const handleToggleTarget = async (target: 'local' | 'remote') => {
+    setApiTarget(target);
+    setApiTargetState(target);
+    try {
+      await api.post('/settings/target-api', { target });
+    } catch (_) {}
+  };
 
   const getInitials = (name?: string | null) => {
     if (!name) return 'AP';
@@ -64,6 +83,67 @@ export default function Topbar({ onLogout, onSelectView }: TopbarProps) {
             Ctrl K
           </kbd>
         </button>
+
+        {/* Selector de API Backend (Local 8080 vs Prod Heroku) */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            background: '#F1F0F5',
+            padding: '3px',
+            borderRadius: '20px',
+            gap: '2px',
+            border: '1px solid #E2E0EB'
+          }}
+          title="Cambiar API de destino (.NET Local puerto 8080 vs Producción Heroku)"
+        >
+          <button
+            type="button"
+            onClick={() => handleToggleTarget('local')}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+              padding: '4px 10px',
+              borderRadius: '16px',
+              border: 'none',
+              background: apiTarget === 'local' ? '#FFFFFF' : 'transparent',
+              color: apiTarget === 'local' ? '#059669' : '#615F72',
+              fontWeight: apiTarget === 'local' ? 800 : 600,
+              fontSize: '11px',
+              cursor: 'pointer',
+              boxShadow: apiTarget === 'local' ? '0 1px 3px rgba(5, 150, 105, 0.2)' : 'none',
+              transition: 'all 0.15s ease'
+            }}
+            title="Conectar a API Local (.NET en http://localhost:8080)"
+          >
+            <span>⚡</span>
+            <span>Local</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleToggleTarget('remote')}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+              padding: '4px 10px',
+              borderRadius: '16px',
+              border: 'none',
+              background: apiTarget === 'remote' ? '#FFFFFF' : 'transparent',
+              color: apiTarget === 'remote' ? '#2563EB' : '#615F72',
+              fontWeight: apiTarget === 'remote' ? 800 : 600,
+              fontSize: '11px',
+              cursor: 'pointer',
+              boxShadow: apiTarget === 'remote' ? '0 1px 3px rgba(37, 99, 235, 0.2)' : 'none',
+              transition: 'all 0.15s ease'
+            }}
+            title="Conectar a API de Producción (Heroku)"
+          >
+            <span>☁️</span>
+            <span>Prod</span>
+          </button>
+        </div>
 
         {/* Selector de Divisa Global */}
         <div

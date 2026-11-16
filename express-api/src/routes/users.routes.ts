@@ -1,7 +1,12 @@
 import { Router } from 'express';
 import { usersController } from '../controllers/users.controller';
+import { authenticateJwt } from '../middleware/auth';
 
 const router = Router();
+
+// GET /api/users/my-companies o /api/users/user-companies (Devuelve ÚNICA Y EXCLUSIVAMENTE membresías activas en UserCompanies)
+router.get('/my-companies', authenticateJwt, usersController.getMyCompanies);
+router.get('/user-companies', authenticateJwt, usersController.getMyCompanies);
 
 // GET /api/users - list with pagination & filters (query params)
 router.get('/deleted', usersController.getDeletedUsers);
@@ -26,6 +31,11 @@ router.post('/login-sync', usersController.syncLogin);
 
 // GET /api/users/:id - detail
 router.get('/:id', usersController.getUserById);
+
+// Gestión explícita de empresas por usuario (UserCompanies)
+router.get('/:id/companies', authenticateJwt, usersController.getUserCompanies);
+router.post('/:id/companies', authenticateJwt, usersController.assignUserCompany);
+router.delete('/:id/companies/:companyId', authenticateJwt, usersController.revokeUserCompany);
 
 // POST /api/users - create
 router.post('/', usersController.createUser);

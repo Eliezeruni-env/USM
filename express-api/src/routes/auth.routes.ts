@@ -7,6 +7,9 @@ const router = Router();
 router.post('/login', authController.login);
 router.post('/refresh', authController.refreshToken);
 router.post('/revoke', authController.revokeToken);
+router.post('/switch-company', authenticateJwt, authController.switchCompany);
+router.get('/my-companies', authenticateJwt, authController.getMyCompanies);
+router.get('/user-companies', authenticateJwt, authController.getMyCompanies);
 
 // Recuperación de Contraseña por Usuario (Autoservicio, token 15 min)
 router.post('/forgot-password', authController.forgotPassword);

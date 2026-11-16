@@ -622,28 +622,70 @@ function shouldRetryLocallyWithDevBypass(error, user) {
   return true; // Siempre permitir respaldo local en entorno autónomo
 }
 
+let activeTargetOverride: string | null = null;
 let cachedDotnetUrl: string | null = null;
 let lastDotnetCheck = 0;
 
+export function setDotnetTargetOverride(target: string | null | undefined): void {
+  if (!target || target === 'auto') {
+    activeTargetOverride = null;
+    cachedDotnetUrl = null;
+    lastDotnetCheck = 0;
+    logger.info('[DotnetProxy] Objetivo API reestablecido a automático');
+  } else if (target === 'remote' || target === 'prod' || target === 'heroku') {
+    activeTargetOverride = process.env.DOTNET_PROD_API_URL || 'https://cuadreenv-api-86ef5ddf9650.herokuapp.com';
+    cachedDotnetUrl = activeTargetOverride;
+    lastDotnetCheck = Date.now() + 3600000;
+    logger.info(`[DotnetProxy] Objetivo API fijado a Producción (Heroku): ${cachedDotnetUrl}`);
+  } else if (target === 'local') {
+    activeTargetOverride = process.env.DOTNET_API_URL || 'http://localhost:8080';
+    cachedDotnetUrl = activeTargetOverride;
+    lastDotnetCheck = Date.now() + 3600000;
+    logger.info(`[DotnetProxy] Objetivo API fijado a Local: ${cachedDotnetUrl}`);
+  } else if (typeof target === 'string' && target.startsWith('http')) {
+    activeTargetOverride = target;
+    cachedDotnetUrl = target;
+    lastDotnetCheck = Date.now() + 3600000;
+    logger.info(`[DotnetProxy] Objetivo API fijado a URL personalizada: ${cachedDotnetUrl}`);
+  }
+}
+
+export function getActiveDotnetTarget(): { target: 'local' | 'remote'; url: string; isOverride: boolean } {
+  const currentUrl = cachedDotnetUrl || process.env.DOTNET_API_URL || 'http://localhost:8080';
+  return {
+    target: currentUrl.includes('herokuapp') ? 'remote' : 'local',
+    url: currentUrl,
+    isOverride: Boolean(activeTargetOverride)
+  };
+}
+
 async function getDotnetUrl(): Promise<string> {
+  if (activeTargetOverride) {
+    return activeTargetOverride;
+  }
+
   const now = Date.now();
   if (cachedDotnetUrl && now - lastDotnetCheck < 15000) {
     return cachedDotnetUrl;
   }
 
+  const localCandidate = process.env.DOTNET_API_URL || 'http://localhost:8080';
+  const remoteCandidate = process.env.DOTNET_PROD_API_URL || 'https://cuadreenv-api-86ef5ddf9650.herokuapp.com';
+
   const candidates = [
-    process.env.DOTNET_API_URL,
-    "http://localhost:8080",
-    "http://localhost:5160",
-    "http://localhost:52510",
+    localCandidate,
+    'http://localhost:8080',
+    remoteCandidate
   ].filter(Boolean) as string[];
 
-  for (const candidate of candidates) {
+  const uniqueCandidates = Array.from(new Set(candidates));
+
+  for (const candidate of uniqueCandidates) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 600);
+      const timer = setTimeout(() => controller.abort(), 1200);
       const res = await fetch(`${candidate}/v1/users?page=1&pageSize=1`, {
-        method: "GET",
+        method: 'GET',
         signal: controller.signal,
       }).catch(() => null);
       clearTimeout(timer);
@@ -655,7 +697,7 @@ async function getDotnetUrl(): Promise<string> {
     } catch (_) {}
   }
 
-  cachedDotnetUrl = process.env.DOTNET_API_URL || "http://localhost:8080";
+  cachedDotnetUrl = localCandidate;
   lastDotnetCheck = now;
   return cachedDotnetUrl;
 }
@@ -862,7 +904,7 @@ async function callDotnet(
     };
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2500);
+    const timeout = setTimeout(() => controller.abort(), 7000);
     try {
       const res = await fetch(url, { ...options, headers, signal: controller.signal });
       clearTimeout(timeout);
@@ -2924,10 +2966,11 @@ export const dotnetProxy: any = {
     const numId = Number(companyId);
     try {
       const sql = `
-        SELECT Id AS id, FirstName AS firstName, LastName AS lastName, Email AS email,
-               UserName AS userName, Role AS role, Active AS active, CreationDate AS creationDate
-        FROM dbo.Users
-        WHERE CompanyId = ${numId} AND IsDeleted = 0
+        SELECT u.Id AS id, u.FirstName AS firstName, u.LastName AS lastName, u.Email AS email,
+               u.UserName AS userName, COALESCE(uc.Role, u.Role) AS role, uc.Active AS active, uc.CreationDate AS creationDate
+        FROM dbo.Users u
+        INNER JOIN dbo.UserCompanies uc ON uc.UserId = u.Id
+        WHERE uc.CompanyId = ${numId} AND uc.IsDeleted = 0 AND uc.Active = 1 AND u.IsDeleted = 0
       `;
       const rows = querySql(sql, "CuadreEnv");
       if (Array.isArray(rows) && rows.length > 0) {
@@ -2947,6 +2990,110 @@ export const dotnetProxy: any = {
         role: u.role,
         active: u.active
       }));
+  },
+
+  async getUserCompanies(userId: any) {
+    const numId = Number(userId);
+    if (!Number.isSafeInteger(numId) || numId <= 0) return [];
+    try {
+      // Regla multi-tenant estricta: devolver ÚNICA Y EXCLUSIVAMENTE registros
+      // activos y no eliminados de la tabla de membresías UserCompanies.
+      const rows = await dbService.queryMany(`
+        SELECT 
+          c."Id" AS "id",
+          c."Id" AS "companyId",
+          c."Name" AS "name",
+          c."Name" AS "companyName",
+          c."Rnc" AS "rnc",
+          uc."Role" AS "role",
+          uc."IsDefault" AS "isDefault",
+          uc."Active" AS "active"
+        FROM dbo."UserCompanies" uc
+        INNER JOIN dbo."Companies" c ON c."Id" = uc."CompanyId"
+        WHERE uc."UserId" = @numId 
+          AND uc."Active" = true 
+          AND uc."IsDeleted" = false
+          AND c."Active" = true 
+          AND c."IsDeleted" = false
+        ORDER BY uc."IsDefault" DESC, c."Name" ASC
+      `, { numId }, "CuadreEnv");
+      return Array.isArray(rows) ? rows : [];
+    } catch (err: any) {
+      logger.error({ err: err.message, userId: numId }, "[DotnetProxy] Error al consultar UserCompanies");
+      return [];
+    }
+  },
+
+  async assignUserCompany(userId: any, companyId: any, role = 'Employee', isDefault = false, performedBy = 'Admin') {
+    const uId = Number(userId);
+    const cId = Number(companyId);
+    if (!Number.isSafeInteger(uId) || uId <= 0 || !Number.isSafeInteger(cId) || cId <= 0) {
+      throw new Error("Identificadores de usuario y empresa inválidos.");
+    }
+
+    const existing = await dbService.queryOne(`
+      SELECT "Id", "Active", "IsDeleted" FROM dbo."UserCompanies" WHERE "UserId" = @uId AND "CompanyId" = @cId
+    `, { uId, cId }, "CuadreEnv");
+
+    if (existing) {
+      await dbService.execute(`
+        UPDATE dbo."UserCompanies" 
+        SET "Active" = true, "IsDeleted" = false, "Role" = @role, "IsDefault" = @isDefault, "ModifiedBy" = @perfBy, "ModificationDate" = CURRENT_TIMESTAMP
+        WHERE "Id" = @id
+      `, { id: existing.Id || existing.id, role, isDefault, perfBy: performedBy }, "CuadreEnv");
+    } else {
+      await dbService.execute(`
+        INSERT INTO dbo."UserCompanies" (
+          "UserId", "CompanyId", "Role", "IsDefault", "CreationDate", "Active", "IsDeleted", "CreateBy", "ModifiedBy"
+        ) VALUES (
+          @uId, @cId, @role, @isDefault, CURRENT_TIMESTAMP, true, false, @perfBy, @perfBy
+        )
+      `, { uId, cId, role, isDefault, perfBy: performedBy }, "CuadreEnv");
+    }
+    invalidateUsersCache();
+    return true;
+  },
+
+  async revokeUserCompany(userId: any, companyId: any, performedBy = 'Admin') {
+    const uId = Number(userId);
+    const cId = Number(companyId);
+    if (!Number.isSafeInteger(uId) || uId <= 0 || !Number.isSafeInteger(cId) || cId <= 0) {
+      throw new Error("Identificadores de usuario y empresa inválidos.");
+    }
+
+    // 1. Desactivar y marcar eliminado en UserCompanies
+    await dbService.execute(`
+      UPDATE dbo."UserCompanies"
+      SET "Active" = false, "IsDeleted" = true, "ModifiedBy" = @perfBy, "ModificationDate" = CURRENT_TIMESTAMP
+      WHERE "UserId" = @uId AND "CompanyId" = @cId
+    `, { uId, cId, perfBy: performedBy }, "CuadreEnv");
+
+    // 2. Si el usuario tenía asignada esta empresa como CompanyId principal, reasignar a otra activa o dejar null
+    const remainingActive = await dbService.queryOne(`
+      SELECT "CompanyId" FROM dbo."UserCompanies" 
+      WHERE "UserId" = @uId AND "Active" = true AND "IsDeleted" = false 
+      ORDER BY "IsDefault" DESC, "Id" ASC
+    `, { uId }, "CuadreEnv");
+
+    const newCompanyId = remainingActive ? (remainingActive.CompanyId || remainingActive.companyId) : null;
+    await dbService.execute(`
+      UPDATE dbo."Users" 
+      SET "CompanyId" = @newCompanyId, "ModifiedBy" = @perfBy, "ModificationDate" = CURRENT_TIMESTAMP
+      WHERE "Id" = @uId AND "CompanyId" = @cId
+    `, { uId, cId, newCompanyId, perfBy: performedBy }, "CuadreEnv");
+
+    // 3. Invalidar sesiones activas en SessionService para ese tenant
+    sessionService.invalidateUserTenantSessions(uId, cId);
+
+    // 4. Revocar todos los RefreshTokens de esa empresa en base de datos
+    await dbService.execute(`
+      UPDATE dbo."RefreshTokens"
+      SET "IsRevoked" = true, "ModifiedBy" = @perfBy, "ModificationDate" = CURRENT_TIMESTAMP
+      WHERE "UserId" = @uId AND "CompanyId" = @cId
+    `, { uId, cId, perfBy: performedBy }, "CuadreEnv").catch(() => {});
+
+    invalidateUsersCache();
+    return true;
   },
 
   async updateUser(id, data, performedBy, token) {
