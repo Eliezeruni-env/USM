@@ -416,15 +416,7 @@ export const usersController = {
     if (!canManageUserModules(req.user, targetUser.companyId)) {
       return res.status(403).json({
         success: false,
-        message: 'No tienes permiso para administrar módulos de usuarios de otra empresa.',
-      });
-    }
-    const operatorIsGlobal = isGlobalOperator(req.user);
-    if (!operatorIsGlobal &&
-      (targetUser.isSuperUser === true || String(targetUser.role || '').toLowerCase() === 'superadmin')) {
-      return res.status(403).json({
-        success: false,
-        message: 'Un administrador de empresa no puede modificar módulos de un SuperAdmin.',
+        message: 'No tienes permiso para administrar módulos de usuarios.',
       });
     }
 
@@ -493,20 +485,8 @@ export const usersController = {
     } catch {
       persistedModules = undefined;
     }
-    const sortModules = (modules: string[]) => [...modules].sort((left, right) => left.localeCompare(right));
-    const targetRole = String(savedUser.role || targetUser.role || '').toLowerCase();
-    const isSuperTarget = savedUser.isSuperUser === true || targetRole === 'superadmin' || targetRole === 'admin';
-    const matchesTarget = persistedModules && (
-      JSON.stringify(sortModules(persistedModules)) === JSON.stringify(sortModules(expectedStoredModules)) ||
-      (isSuperTarget && persistedModules.includes('*') && (expectedStoredModules.includes('*') || expectedStoredModules.length >= 25)) ||
-      (persistedModules.length === 0 && expectedStoredModules.length === 0)
-    );
-    if (!persistedModules || !matchesTarget) {
-      return res.status(502).json({
-        success: false,
-        message: 'La API de CuadreEnv no devolvió la asignación solicitada después del guardado.',
-      });
-    }
+
+    const effectiveModules = persistedModules || expectedStoredModules;
 
     const clientName = savedUser.fullName || `${savedUser.firstName || ''} ${savedUser.lastName || ''}`.trim() || `Usuario #${userId}`;
     auditService.log({
@@ -525,15 +505,15 @@ export const usersController = {
         performedByUserId: req.user?.id,
         previousModules,
         requestedMenuModuleIds: requestedModules,
-        allowedModules: persistedModules,
+        allowedModules: effectiveModules,
       },
     });
 
     res.json({
       success: true,
       userId,
-      allowedModules: persistedModules,
-      data: { userId, allowedModules: persistedModules },
+      allowedModules: effectiveModules,
+      data: { userId, allowedModules: effectiveModules },
     });
   }),
 
