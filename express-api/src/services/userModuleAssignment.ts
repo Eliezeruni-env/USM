@@ -54,7 +54,11 @@ export function parseRequestedModules(value: unknown): string[] {
     'fraud-guardian', 'credit-notes', 'billing-reports-dgii', 'mobile-pos', 'services', 'payments',
     'sales.corporate', 'sales.distribution', 'products.detail_sales',
     'sales-corporate', 'sales-distribution', 'products-detail-sales',
-    'corporate', 'distribution', 'detail-sales', 'detail_sales'
+    'corporate', 'distribution', 'detail-sales', 'detail_sales',
+    'bank-reconciliation', 'bank_reconciliation', 'conciliacion',
+    'inventory-intelligence', 'inventory_intelligence', 'intelligence', 'reorder-suggestions',
+    'inventory-lot-expiration', 'lot-expiration', 'fefo',
+    'pos-quick-receivables', 'pos-supervisor-pin', 'pos-global-scanner', 'pos-quotations', 'pos-digital-signature'
   ]);
   const unknownModules = modules.filter((module) => {
     const lower = module.toLowerCase();

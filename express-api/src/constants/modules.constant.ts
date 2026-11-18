@@ -142,6 +142,15 @@ export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
         moduleCode: "receivables",
         description: "Cuentas por cobrar a clientes, cobros parciales y límites de crédito (/receivables)",
         section: "Control Financiero & Caja"
+      },
+      {
+        id: "bank-reconciliation",
+        name: "Conciliación Bancaria de Transferencias",
+        route: "/sales/bank-reconciliation",
+        icon: "cil-bank",
+        moduleCode: "bank-reconciliation",
+        description: "Auditoría y conciliación de depósitos bancarios (Popular, BHD, Banreservas) contra ventas del POS (/sales/bank-reconciliation)",
+        section: "Control Financiero & Caja"
       }
     ]
   },
@@ -218,6 +227,24 @@ export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
         icon: "cil-check-circle",
         moduleCode: "audit",
         description: "Autorizaciones y visto bueno de movimientos de inventario (/inventory/manage-requests)",
+        section: "Inventario & Almacenes"
+      },
+      {
+        id: "inventory-intelligence",
+        name: "Punto de Reorden & Inteligencia de Reposición",
+        route: "/inventory/intelligence",
+        icon: "cil-chart",
+        moduleCode: "inventory-stock",
+        description: "Cálculo automático de ROP, días de cobertura, inventario muerto y sugerencias de compra (/inventory/intelligence)",
+        section: "Inventario & Almacenes"
+      },
+      {
+        id: "inventory-lot-expiration",
+        name: "Control de Lotes & Vencimientos (FEFO)",
+        route: "/inventory/lot-expiration",
+        icon: "cil-calendar",
+        moduleCode: "inventory-stock",
+        description: "Semáforo sanitario de vencimiento a 15/30/60 días y rotación de mercancía perecedera (/inventory/lot-expiration)",
         section: "Inventario & Almacenes"
       }
     ]
@@ -414,6 +441,51 @@ export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
         moduleCode: "pos-configure-ncf",
         description: "Si se desactiva, se elimina el Paso 2 del cobro y se pasa directo a e-CF",
         section: "Funcionalidades & Botones de Caja POS"
+      },
+      {
+        id: "pos-quick-receivables",
+        name: "Cobro Rápido de CxC (Abonos en POS)",
+        route: "/pos",
+        icon: "cil-dollar",
+        moduleCode: "pos-quick-receivables",
+        description: "Botón directo en cabecera de caja para recibir abonos de clientes y emitir recibo térmico",
+        section: "Funcionalidades & Botones de Caja POS"
+      },
+      {
+        id: "pos-supervisor-pin",
+        name: "PIN de Supervisor Antifraude",
+        route: "/pos",
+        icon: "cil-lock-locked",
+        moduleCode: "pos-supervisor-pin",
+        description: "Solicitar clave de autorización para descuentos mayores al 15% o vaciado de carrito",
+        section: "Funcionalidades & Botones de Caja POS"
+      },
+      {
+        id: "pos-global-scanner",
+        name: "Escaneo Global con Pistola USB/Bluetooth",
+        route: "/pos",
+        icon: "cil-barcode",
+        moduleCode: "pos-global-scanner",
+        description: "Lectura omnipresente de códigos de barra desde cualquier parte de la pantalla",
+        section: "Funcionalidades & Botones de Caja POS"
+      },
+      {
+        id: "pos-quotations",
+        name: "Cotizaciones / Proformas a 1 Clic",
+        route: "/pos",
+        icon: "cil-description",
+        moduleCode: "pos-quotations",
+        description: "Emisión de presupuestos con validez y conversión inmediata a venta en el mostrador",
+        section: "Funcionalidades & Botones de Caja POS"
+      },
+      {
+        id: "pos-digital-signature",
+        name: "Firma Digital Táctil de Conduce",
+        route: "/pos",
+        icon: "cil-pencil",
+        moduleCode: "pos-digital-signature",
+        description: "Padrón táctil en pantalla para firma digital del cliente en ventas a crédito o entregas",
+        section: "Funcionalidades & Botones de Caja POS"
       }
     ]
   },
@@ -572,6 +644,14 @@ export const SAAS_MODULES: SaasModule[] = [
     routes: ['/receivables']
   },
   {
+    code: 'bank-reconciliation',
+    name: 'Conciliación Bancaria',
+    category: 'Finanzas',
+    description: 'Conciliación y auditoría de transferencias y depósitos bancarios.',
+    actions: ['view', 'edit', 'approve', 'export'],
+    routes: ['/sales/bank-reconciliation']
+  },
+  {
     code: 'customers',
     name: 'Clientes & CRM',
     category: 'Comercial',
@@ -594,6 +674,22 @@ export const SAAS_MODULES: SaasModule[] = [
     description: 'Registro e ingreso manual directo de existencias a almacén sin orden de compra previa.',
     actions: ['view', 'create', 'edit', 'delete', 'approve', 'export'],
     routes: ['/inventory/entries', '/inventory/entries/create']
+  },
+  {
+    code: 'inventory-intelligence',
+    name: 'Punto de Reorden & Compras',
+    category: 'Operaciones',
+    description: 'Inteligencia de inventario, stock mínimo y reposición automática.',
+    actions: ['view', 'export'],
+    routes: ['/inventory/intelligence']
+  },
+  {
+    code: 'inventory-lot-expiration',
+    name: 'Control de Lotes & Vencimientos (FEFO)',
+    category: 'Operaciones',
+    description: 'Semáforo sanitario de vencimientos y rotación por caducidad.',
+    actions: ['view', 'export'],
+    routes: ['/inventory/lot-expiration']
   },
   {
     code: 'purchases',
@@ -692,22 +788,24 @@ export const DEFAULT_ROLE_MODULES: Record<string, string[]> = {
   CompanyAdmin: CUADRE_ENV_ALL_ITEMS.map((item) => item.id),
   Supervisor: [
     'dashboard', 'metrics', 'mobile-pos', 'sales', 'sales-corporate', 'billing', 'cash-register', 'fraud-guardian',
-    'receivables', 'customers', 'inventory-stock', 'inventory-entries', 'inventory-outlets',
-    'inventory-transfers', 'inventory-warehouses', 'inventory-manage-requests', 'products', 'products-detail-sales',
-    'purchases-suppliers', 'purchases-orders', 'purchases-receipts', 'profile', 'admin-approvals'
+    'receivables', 'bank-reconciliation', 'customers', 'inventory-stock', 'inventory-entries', 'inventory-outlets',
+    'inventory-transfers', 'inventory-warehouses', 'inventory-manage-requests', 'inventory-intelligence', 'inventory-lot-expiration',
+    'products', 'products-detail-sales', 'purchases-suppliers', 'purchases-orders', 'purchases-receipts', 'profile', 'admin-approvals',
+    'pos-quick-receivables', 'pos-quotations', 'pos-supervisor-pin'
   ],
   Cajero: [
     'dashboard', 'sales', 'mobile-pos', 'billing', 'services', 'cash-register', 'receivables',
-    'credit-notes', 'customers', 'products', 'products-detail-sales', 'profile'
+    'credit-notes', 'customers', 'products', 'products-detail-sales', 'profile',
+    'pos-quick-receivables', 'pos-global-scanner', 'pos-quotations', 'pos-digital-signature'
   ],
   Vendedor: [
     'dashboard', 'sales', 'mobile-pos', 'services', 'customers', 'products', 'products-detail-sales',
-    'inventory-stock', 'profile'
+    'inventory-stock', 'profile', 'pos-quotations', 'pos-global-scanner'
   ],
   Almacenista: [
     'dashboard', 'products', 'products-settings', 'inventory-stock', 'inventory-entries', 'inventory-outlets',
-    'inventory-transfers', 'inventory-warehouses', 'inventory-manage-requests', 'purchases-suppliers',
-    'purchases-orders', 'purchases-receipts', 'profile'
+    'inventory-transfers', 'inventory-warehouses', 'inventory-manage-requests', 'inventory-intelligence', 'inventory-lot-expiration',
+    'purchases-suppliers', 'purchases-orders', 'purchases-receipts', 'profile'
   ],
   'Surtidor / Chofer de Reparto': [
     'sales-distribution', 'profile'

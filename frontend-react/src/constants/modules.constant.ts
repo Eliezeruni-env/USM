@@ -133,6 +133,15 @@ export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
         moduleCode: "receivables",
         description: "Cuentas por cobrar a clientes, cobros parciales y límites de crédito (/receivables)",
         section: "Control Financiero & Caja"
+      },
+      {
+        id: "bank-reconciliation",
+        name: "Conciliación Bancaria de Transferencias",
+        route: "/sales/bank-reconciliation",
+        icon: "cil-bank",
+        moduleCode: "bank-reconciliation",
+        description: "Auditoría y conciliación de depósitos bancarios (Popular, BHD, Banreservas) contra ventas del POS (/sales/bank-reconciliation)",
+        section: "Control Financiero & Caja"
       }
     ]
   },
@@ -209,6 +218,24 @@ export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
         icon: "cil-check-circle",
         moduleCode: "audit",
         description: "Autorizaciones y visto bueno de movimientos de inventario (/inventory/manage-requests)",
+        section: "Inventario & Almacenes"
+      },
+      {
+        id: "inventory-intelligence",
+        name: "Punto de Reorden & Inteligencia de Reposición",
+        route: "/inventory/intelligence",
+        icon: "cil-chart",
+        moduleCode: "inventory-stock",
+        description: "Cálculo automático de ROP, días de cobertura, inventario muerto y sugerencias de compra (/inventory/intelligence)",
+        section: "Inventario & Almacenes"
+      },
+      {
+        id: "inventory-lot-expiration",
+        name: "Control de Lotes & Vencimientos (FEFO)",
+        route: "/inventory/lot-expiration",
+        icon: "cil-calendar",
+        moduleCode: "inventory-stock",
+        description: "Semáforo sanitario de vencimiento a 15/30/60 días y rotación de mercancía perecedera (/inventory/lot-expiration)",
         section: "Inventario & Almacenes"
       }
     ]
@@ -404,6 +431,51 @@ export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
         icon: "cil-file",
         moduleCode: "pos-configure-ncf",
         description: "Si se desactiva, se elimina el Paso 2 del cobro y se pasa directo a e-CF",
+        section: "Funcionalidades & Botones de Caja POS"
+      },
+      {
+        id: "pos-quick-receivables",
+        name: "Cobro Rápido de CxC (Abonos en POS)",
+        route: "/pos",
+        icon: "cil-dollar",
+        moduleCode: "pos-quick-receivables",
+        description: "Botón directo en cabecera de caja para recibir abonos de clientes y emitir recibo térmico",
+        section: "Funcionalidades & Botones de Caja POS"
+      },
+      {
+        id: "pos-supervisor-pin",
+        name: "PIN de Supervisor Antifraude",
+        route: "/pos",
+        icon: "cil-lock-locked",
+        moduleCode: "pos-supervisor-pin",
+        description: "Solicitar clave de autorización para descuentos mayores al 15% o vaciado de carrito",
+        section: "Funcionalidades & Botones de Caja POS"
+      },
+      {
+        id: "pos-global-scanner",
+        name: "Escaneo Global con Pistola USB/Bluetooth",
+        route: "/pos",
+        icon: "cil-barcode",
+        moduleCode: "pos-global-scanner",
+        description: "Lectura omnipresente de códigos de barra desde cualquier parte de la pantalla",
+        section: "Funcionalidades & Botones de Caja POS"
+      },
+      {
+        id: "pos-quotations",
+        name: "Cotizaciones / Proformas a 1 Clic",
+        route: "/pos",
+        icon: "cil-description",
+        moduleCode: "pos-quotations",
+        description: "Emisión de presupuestos con validez y conversión inmediata a venta en el mostrador",
+        section: "Funcionalidades & Botones de Caja POS"
+      },
+      {
+        id: "pos-digital-signature",
+        name: "Firma Digital Táctil de Conduce",
+        route: "/pos",
+        icon: "cil-pencil",
+        moduleCode: "pos-digital-signature",
+        description: "Padrón táctil en pantalla para firma digital del cliente en ventas a crédito o entregas",
         section: "Funcionalidades & Botones de Caja POS"
       }
     ]
