@@ -1808,6 +1808,79 @@ export const dotnetProxy: any = {
       };
     }
 
+    // Fallback a PostgreSQL Supabase directo si no hay API .NET
+    try {
+      const dbUsers = await dbService.query(`
+        SELECT 
+          u."Id", u."FirstName", u."LastName", u."Identification", u."Email", u."UserName",
+          u."Active", u."CompanyId", c."Name" as "CompanyName", u."Role", u."LastLoginAt",
+          u."IsSuperUser", u."AllowedModulesJson", u."CreationDate",
+          u."CreateBy", u."ModificationDate", u."ModifiedBy", u."IsDeleted"
+        FROM dbo.Users u
+        LEFT JOIN dbo.Companies c ON c."Id" = u."CompanyId"
+        WHERE (u."IsDeleted" = false OR u."IsDeleted" IS NULL)
+        ORDER BY u."Id" ASC
+      `, undefined, "CuadreEnv");
+
+      if (dbUsers && dbUsers.length > 0) {
+        let enriched = dbUsers.map(enrichDotnetUser);
+
+        if (q) {
+          const term = q.toLowerCase().trim();
+          enriched = enriched.filter(
+            (u) =>
+              (u.fullName || "").toLowerCase().includes(term) ||
+              (u.email || "").toLowerCase().includes(term) ||
+              (u.userName || "").toLowerCase().includes(term),
+          );
+        }
+
+        if (role && role !== "Todos los roles" && role !== "Todos") {
+          enriched = enriched.filter(
+            (u) => (u.role || "").toLowerCase() === role.toLowerCase(),
+          );
+        }
+
+        if (active !== undefined && active !== "" && active !== "Todos") {
+          const isActive = String(active) === "true" || active === true || active === "Activo";
+          const isInactive = String(active) === "false" || active === false || active === "Inactivo";
+          if (isActive) enriched = enriched.filter((u) => u.active === true);
+          else if (isInactive) enriched = enriched.filter((u) => u.active === false);
+        }
+
+        if (companyId && companyId !== "Todas" && companyId !== "") {
+          const cId = parseInt(companyId);
+          if (!isNaN(cId)) {
+            enriched = enriched.filter((u) => u.companyId === cId);
+          }
+        }
+
+        const total = enriched.length;
+        const startIndex = (page - 1) * pageSize;
+        const items = enriched.slice(startIndex, startIndex + pageSize);
+
+        return {
+          items,
+          total,
+          page,
+          pageSize,
+          totalPages: Math.max(1, Math.ceil(total / pageSize)),
+          stats: {
+            total: enriched.length,
+            active: enriched.filter((u) => u.active).length,
+            inactive: enriched.filter((u) => !u.active).length,
+            activeSessionsToday: enriched.filter(
+              (u) =>
+                u.lastLoginAt &&
+                new Date(u.lastLoginAt) > new Date(Date.now() - 86400000),
+            ).length,
+          },
+        };
+      }
+    } catch (err: any) {
+      logger.warn({ err: err.message }, "[DotnetProxy] Error consultando usuarios en PostgreSQL, usando fallback mockUsers");
+    }
+
     // Fallback local en memoria
     let filtered = [...mockUsers];
 

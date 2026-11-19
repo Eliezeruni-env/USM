@@ -744,8 +744,7 @@ export default function UserModal() {
         CUADRE_ENV_ALL_ITEMS.every((item) =>
           selectedModuleIds.includes(item.id),
         ) &&
-        formData.canCreateEmployees &&
-        isPlatformSuper;
+        formData.canCreateEmployees;
       let modulesToSave: string[] = [];
       if (isAllSelected) {
         modulesToSave = ["*"];

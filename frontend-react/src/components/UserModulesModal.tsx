@@ -307,15 +307,10 @@ export default function UserModulesModal() {
   const handleApplyChanges = async () => {
     setIsSaving(true);
     try {
-      const isPlatformSuper =
-        userForModules?.role === 'SuperAdmin' ||
-        Boolean((userForModules as any)?.isSuperUser);
-
       const isAllSelected =
         selectedModuleIds.length === CUADRE_ENV_ALL_ITEMS.length &&
         CUADRE_ENV_ALL_ITEMS.every((item) => selectedModuleIds.includes(item.id)) &&
-        canCreateEmployees &&
-        isPlatformSuper;
+        canCreateEmployees;
       
       let modulesToSave: string[] = [];
       if (isAllSelected) {

@@ -51,7 +51,12 @@ export async function getDbPool(): Promise<Pool> {
  * Normaliza nombres entre corchetes [Users] a comillas dobles "Users"
  */
 function translateQuery(sql: string, params?: Record<string, any>): { text: string; values: any[] } {
-  let text = sql;
+  // 0. Proteger literales de cadena ('...') para evitar que reemplazos de palabras clave modifiquen contenidos JSON o texto
+  const stringLiterals: string[] = [];
+  let text = sql.replace(/'(?:''|[^'])*'/g, (match) => {
+    stringLiterals.push(match);
+    return `__SQL_STR_LITERAL_${stringLiterals.length - 1}__`;
+  });
 
   // 1. Remover referencias al esquema dbo. (dbo.Tabla o dbo.[Tabla])
   text = text.replace(/\bdbo\./gi, '');
@@ -104,6 +109,9 @@ function translateQuery(sql: string, params?: Record<string, any>): { text: stri
   text = text.replace(/([a-zA-Z0-9_.]*)"?IsDeleted"?\s*=\s*1\b/gi, '$1"IsDeleted" = true');
   text = text.replace(/([a-zA-Z0-9_.]*)"?Active"?\s*=\s*1\b/gi, '$1"Active" = true');
   text = text.replace(/([a-zA-Z0-9_.]*)"?Active"?\s*=\s*0\b/gi, '($1"Active" = false OR $1"Active" IS NULL)');
+
+  // 7. Restaurar los literales de cadena protegidos
+  text = text.replace(/__SQL_STR_LITERAL_(\d+)__/g, (_, idx) => stringLiterals[Number(idx)]);
 
   const values: any[] = [];
   if (params && Object.keys(params).length > 0) {
