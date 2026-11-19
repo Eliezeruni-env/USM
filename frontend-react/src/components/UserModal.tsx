@@ -792,6 +792,8 @@ export default function UserModal() {
         allowedModuleJson: JSON.stringify(modulesToSave),
         allowedModulesJson: JSON.stringify(modulesToSave),
         AllowedModulesJson: JSON.stringify(modulesToSave),
+        permissions: currentUser?.permissions || (currentUser as any)?.Permissions || (currentUser as any)?.PermissionsJson,
+        Permissions: currentUser?.permissions || (currentUser as any)?.Permissions || (currentUser as any)?.PermissionsJson,
         assignedProjects:
           formData.assignedProjects && formData.assignedProjects.length > 0
             ? formData.assignedProjects

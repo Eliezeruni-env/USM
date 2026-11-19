@@ -20,34 +20,28 @@ import {
 interface ActionConfig {
   key: string;
   label: string;
+  icon: string;
   color: string;
   bg: string;
   border: string;
 }
 
 const ACTION_CONFIGS: Record<string, ActionConfig> = {
-  view: { key: 'view', label: 'Ver', color: '#3730A3', bg: '#EEF2FF', border: '#C7D2FE' },
-  create: { key: 'create', label: 'Crear', color: '#166534', bg: '#DCFCE7', border: '#BBF7D0' },
-  edit: { key: 'edit', label: 'Editar', color: '#92400E', bg: '#FEF3C7', border: '#FDE68A' },
-  delete: { key: 'delete', label: 'Eliminar', color: '#991B1B', bg: '#FEE2E2', border: '#FECACA' },
-  approve: { key: 'approve', label: 'Aprobar', color: '#6B21A8', bg: '#F3E8FF', border: '#E9D5FF' },
-  export: { key: 'export', label: 'Exportar', color: '#0369A1', bg: '#E0F2FE', border: '#BAE6FD' }
+  view: { key: 'view', label: 'Ver', icon: '👁️', color: '#3730A3', bg: '#EEF2FF', border: '#C7D2FE' },
+  create: { key: 'create', label: 'Crear', icon: '➕', color: '#166534', bg: '#DCFCE7', border: '#BBF7D0' },
+  edit: { key: 'edit', label: 'Editar', icon: '✏️', color: '#92400E', bg: '#FEF3C7', border: '#FDE68A' },
+  delete: { key: 'delete', label: 'Eliminar', icon: '🗑️', color: '#991B1B', bg: '#FEE2E2', border: '#FECACA' },
+  export: { key: 'export', label: 'Exportar', icon: '📥', color: '#0369A1', bg: '#E0F2FE', border: '#BAE6FD' }
 };
 
-function getItemActions(itemId: string): ActionConfig[] {
-  if (itemId === 'dashboard') {
-    return [ACTION_CONFIGS.view];
-  }
-  if (itemId === 'metrics' || itemId === 'billing-reports-dgii') {
-    return [ACTION_CONFIGS.view, ACTION_CONFIGS.export];
-  }
-  if (itemId === 'cash-register' || itemId === 'fraud-guardian' || itemId === 'admin-approvals') {
-    return [ACTION_CONFIGS.view, ACTION_CONFIGS.create, ACTION_CONFIGS.edit, ACTION_CONFIGS.approve];
-  }
-  if (itemId === 'receivables' || itemId === 'customers' || itemId === 'inventory-stock' || itemId === 'purchases-orders') {
-    return [ACTION_CONFIGS.view, ACTION_CONFIGS.create, ACTION_CONFIGS.edit, ACTION_CONFIGS.delete, ACTION_CONFIGS.export];
-  }
-  return [ACTION_CONFIGS.view, ACTION_CONFIGS.create, ACTION_CONFIGS.edit, ACTION_CONFIGS.delete];
+function getItemActions(_itemId?: string): ActionConfig[] {
+  return [
+    ACTION_CONFIGS.view,
+    ACTION_CONFIGS.create,
+    ACTION_CONFIGS.edit,
+    ACTION_CONFIGS.delete,
+    ACTION_CONFIGS.export
+  ];
 }
 
 export default function UserModulesModal() {
@@ -324,11 +318,23 @@ export default function UserModulesModal() {
       }
 
       // Recopilar permisos granulares para cada módulo activo
-      const permissionsToSave = modulesToSave.flatMap((modId) => {
-        if (modId === '*') return [];
-        const actions = moduleActionsMap[modId] || getItemActions(modId).map((a) => a.key);
-        return actions.map((act) => `${modId}:${act}`);
-      });
+      const targetModuleList = isAllSelected ? CUADRE_ENV_ALL_ITEMS.map((i) => i.id) : modulesToSave;
+      const allPossibleActionsCount = targetModuleList.length * 5;
+      const totalActiveActionsCount = targetModuleList.reduce(
+        (sum, mId) => sum + (moduleActionsMap[mId]?.length ?? getItemActions(mId).length),
+        0
+      );
+      const isEveryActionAllowed = isAllSelected && totalActiveActionsCount >= allPossibleActionsCount;
+
+      let permissionsToSave: string[] = [];
+      if (isEveryActionAllowed) {
+        permissionsToSave = ['*'];
+      } else {
+        permissionsToSave = targetModuleList.flatMap((modId) => {
+          const actions = moduleActionsMap[modId] || getItemActions(modId).map((a) => a.key);
+          return actions.map((act) => `${modId}:${act}`);
+        });
+      }
 
       const result = await userService.updateModules(userForModules.id, modulesToSave, permissionsToSave, canCreateEmployees);
       const savedModules = result?.allowedModules ?? result?.data?.allowedModules ?? modulesToSave;
@@ -934,10 +940,10 @@ export default function UserModulesModal() {
                                   onClick={(e) => handleToggleAction(item.id, action.key, e)}
                                   title={`Click para ${isActive ? 'revocar' : 'otorgar'} permiso de ${action.label}`}
                                   style={{
-                                    border: isActive ? `1px solid ${action.border}` : '1px solid #CBD5E1',
+                                    border: isActive ? `1.5px solid ${action.border}` : '1px dashed #CBD5E1',
                                     background: isActive ? action.bg : '#F8FAFC',
                                     color: isActive ? action.color : '#94A3B8',
-                                    padding: '2px 8px',
+                                    padding: '3px 9px',
                                     borderRadius: '6px',
                                     fontSize: '0.74rem',
                                     fontWeight: 700,
@@ -945,10 +951,13 @@ export default function UserModulesModal() {
                                     transition: 'all 0.12s ease',
                                     display: 'inline-flex',
                                     alignItems: 'center',
-                                    gap: '3px'
+                                    gap: '4px',
+                                    opacity: isActive ? 1 : 0.65
                                   }}
                                 >
-                                  {isActive ? '✓' : '✗'} {action.label}
+                                  <span>{action.icon}</span>
+                                  <span>{action.label}</span>
+                                  <span style={{ fontSize: '0.7rem', marginLeft: '1px' }}>{isActive ? '✓' : '✗'}</span>
                                 </button>
                               );
                             })}

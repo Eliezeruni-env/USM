@@ -678,7 +678,8 @@ export const rbacService = {
       const isSupervisorRole = userRole.includes('supervis');
       const isAdminOrOwnerRole = userRole.includes('admin') || userRole.includes('owner') || userRole.includes('propietari');
 
-      if (isAdminOrOwnerRole) {
+      const hasExplicitPerms = Array.isArray(rawExplicitPerms) ? rawExplicitPerms.length > 0 : Boolean(rawExplicitPerms);
+      if (!hasExplicitPerms && isAdminOrOwnerRole) {
         // Enriquecer únicamente para los módulos que el usuario realmente tiene permitidos
         const activeModulePrefixes = new Set(literalMods.map(m => m.toLowerCase().replace(/[-_]/g, '')));
         const allowedRoleTokens = ALL_PERMISSION_TOKENS.filter(token => {

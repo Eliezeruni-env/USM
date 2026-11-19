@@ -1814,7 +1814,7 @@ export const dotnetProxy: any = {
         SELECT 
           u."Id", u."FirstName", u."LastName", u."Identification", u."Email", u."UserName",
           u."Active", u."CompanyId", c."Name" as "CompanyName", u."Role", u."LastLoginAt",
-          u."IsSuperUser", u."AllowedModulesJson", u."CreationDate",
+          u."IsSuperUser", u."AllowedModulesJson", u."PermissionsJson", u."CreationDate",
           u."CreateBy", u."ModificationDate", u."ModifiedBy", u."IsDeleted"
         FROM dbo.Users u
         LEFT JOIN dbo.Companies c ON c."Id" = u."CompanyId"
@@ -2061,7 +2061,7 @@ export const dotnetProxy: any = {
         SELECT 
           u."Id", u."FirstName", u."LastName", u."Identification", u."Email", u."UserName",
           u."Active", u."CompanyId", c."Name" as "CompanyName", u."Role", u."LastLoginAt",
-          u."IsSuperUser", u."AllowedModulesJson", u."PasswordHash", u."CreationDate",
+          u."IsSuperUser", u."AllowedModulesJson", u."PermissionsJson", u."PasswordHash", u."CreationDate",
           u."CreateBy", u."ModificationDate", u."ModifiedBy", u."IsDeleted"
         FROM dbo.Users u
         LEFT JOIN dbo.Companies c ON c."Id" = u."CompanyId"
@@ -2085,9 +2085,9 @@ export const dotnetProxy: any = {
           isSuperUser: Boolean(found.IsSuperUser ?? found.isSuperUser),
           canCreateEmployees: true,
           CanCreateEmployees: true,
-          permissions: [],
-          Permissions: [],
-          PermissionsJson: '[]',
+          permissions: found.PermissionsJson ?? found.permissionsJson ?? found.Permissions ?? found.permissions,
+          Permissions: found.PermissionsJson ?? found.permissionsJson ?? found.Permissions ?? found.permissions,
+          PermissionsJson: found.PermissionsJson ?? found.permissionsJson,
           AllowedModulesJson: found.AllowedModulesJson ?? found.allowedModulesJson ?? found.allowedModuleJson,
           creationDate: found.CreationDate ?? found.creationDate,
           createBy: found.CreateBy ?? found.createBy,
@@ -3305,6 +3305,8 @@ export const dotnetProxy: any = {
           ? data.permissions
           : (Array.isArray(data.Permissions) ? data.Permissions : []);
         if (current) current.permissions = permsToSave;
+        const serializedPerms = JSON.stringify(permsToSave);
+        permissionsSqlUpdate = `, "PermissionsJson" = '${serializedPerms.replace(/'/g, "''")}'`;
       }
 
       let canCreateEmployeesSqlUpdate = "";
@@ -3321,7 +3323,7 @@ export const dotnetProxy: any = {
       }
 
       if (existsInDb) {
-        const updateSqlCuadre = `UPDATE dbo.Users SET "FirstName" = '${cleanFn}', "LastName" = '${cleanLn}', "Role" = '${role}', "CompanyId" = ${cidSql}, "PhoneNumber" = '${phone}', "Identification" = '${ident}', "Email" = '${email}', "Gender" = '${gender}', "ModificationDate" = CURRENT_TIMESTAMP, "ModifiedBy" = '${modBySql}'${modulesSqlUpdate}${passwordSqlUpdate} WHERE "Id" = ${numId};`;
+        const updateSqlCuadre = `UPDATE dbo.Users SET "FirstName" = '${cleanFn}', "LastName" = '${cleanLn}', "Role" = '${role}', "CompanyId" = ${cidSql}, "PhoneNumber" = '${phone}', "Identification" = '${ident}', "Email" = '${email}', "Gender" = '${gender}', "ModificationDate" = CURRENT_TIMESTAMP, "ModifiedBy" = '${modBySql}'${modulesSqlUpdate}${permissionsSqlUpdate}${passwordSqlUpdate} WHERE "Id" = ${numId};`;
 
         try {
           await dbService.execute(updateSqlCuadre, undefined, "CuadreEnv");
