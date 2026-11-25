@@ -114,6 +114,92 @@ export const CUADRE_ENV_MENU_CATALOG: SaasMenuSection[] = [
     ]
   },
   {
+    section: "Agenda & Citas Médicas / Servicios",
+    items: [
+      {
+        id: "appointments",
+        name: "Panel Principal de Agenda",
+        route: "/agenda/dashboard",
+        icon: "cil-speedometer",
+        moduleCode: "appointments",
+        description: "Dashboard de citas del día, métricas de ocupación e ingresos (/agenda/dashboard)",
+        section: "Agenda & Citas Médicas / Servicios"
+      },
+      {
+        id: "appointments-calendar",
+        name: "Calendario de Citas",
+        route: "/agenda/calendar",
+        icon: "cil-calendar",
+        moduleCode: "appointments",
+        description: "Vista de calendario semanal/mensual, reservas y agendamiento interactivo (/agenda/calendar)",
+        section: "Agenda & Citas Médicas / Servicios"
+      },
+      {
+        id: "appointments-reservations",
+        name: "Bandeja de Reservas y Solicitudes",
+        route: "/agenda/reservations",
+        icon: "cil-task",
+        moduleCode: "appointments",
+        description: "Aprobación, reprogramación y seguimiento de solicitudes de citas (/agenda/reservations)",
+        section: "Agenda & Citas Médicas / Servicios"
+      },
+      {
+        id: "appointments-clients",
+        name: "Clientes de Agenda & Historial",
+        route: "/agenda/clients",
+        icon: "cil-user",
+        moduleCode: "appointments",
+        description: "Directorio de pacientes/clientes y ficha de citas previas (/agenda/clients)",
+        section: "Agenda & Citas Médicas / Servicios"
+      },
+      {
+        id: "appointments-booking-page",
+        name: "Portal Público de Reservas Online",
+        route: "/agenda/booking-page",
+        icon: "cil-globe-alt",
+        moduleCode: "appointments",
+        description: "Página web de reservas online para clientes con link personalizado (/agenda/booking-page)",
+        section: "Agenda & Citas Médicas / Servicios"
+      },
+      {
+        id: "appointments-services",
+        name: "Servicios Reservables & Tarifas",
+        route: "/agenda/services",
+        icon: "cil-briefcase",
+        moduleCode: "appointments",
+        description: "Configuración de servicios, duración en minutos, precios y tiempos de buffer (/agenda/services)",
+        section: "Agenda & Citas Médicas / Servicios"
+      },
+      {
+        id: "appointments-professionals",
+        name: "Personal, Especialistas & Horarios",
+        route: "/agenda/professionals",
+        icon: "cil-people",
+        moduleCode: "appointments",
+        description: "Especialistas, doctores o técnicos con turnos semanales y excepciones (/agenda/professionals)",
+        section: "Agenda & Citas Médicas / Servicios"
+      },
+      {
+        id: "appointments-reports",
+        name: "Reportes & Analítica de Citas",
+        route: "/agenda/reports",
+        icon: "cil-chart-line",
+        moduleCode: "appointments",
+        description: "Reportes de ingresos por especialista, tasas de inasistencia (no-show) y cancelaciones (/agenda/reports)",
+        section: "Agenda & Citas Médicas / Servicios"
+      },
+      {
+        id: "appointments-settings",
+        name: "Configuración de Agenda & Políticas",
+        route: "/agenda/settings",
+        icon: "cil-settings",
+        moduleCode: "appointments",
+        description: "Reglas de anticipación de reservas, cancelaciones y recordatorios (/agenda/settings)",
+        section: "Agenda & Citas Médicas / Servicios"
+      }
+    ]
+  },
+  {
     section: "Control Financiero & Caja",
     items: [
       {
@@ -778,6 +864,14 @@ export const SAAS_MODULES: SaasModule[] = [
     description: 'Acceso general administrativo para usuarios con rol propietario o legacy.',
     actions: ['view', 'create', 'edit', 'delete'],
     routes: ['/users', '/admin/roles', '/admin/roles/matrix', '/company/settings']
+  },
+  {
+    code: 'appointments',
+    name: 'Agenda & Citas Médicas / Servicios',
+    category: 'Operaciones',
+    description: 'Módulo integral de agendamiento de citas, reservas online públicas, especialistas, horarios y facturación integrada.',
+    actions: ['view', 'create', 'edit', 'delete', 'approve', 'export'],
+    routes: ['/agenda/dashboard', '/agenda/calendar', '/agenda/reservations', '/agenda/clients', '/agenda/booking-page', '/agenda/services', '/agenda/professionals', '/agenda/reports', '/agenda/settings']
   }
 ];
 
@@ -788,7 +882,9 @@ export const DEFAULT_ROLE_MODULES: Record<string, string[]> = {
   CompanyAdmin: CUADRE_ENV_ALL_ITEMS.map((item) => item.id),
   Supervisor: [
     'dashboard', 'metrics', 'mobile-pos', 'sales', 'sales-corporate', 'billing', 'cash-register', 'fraud-guardian',
-    'receivables', 'bank-reconciliation', 'customers', 'inventory-stock', 'inventory-entries', 'inventory-outlets',
+    'receivables', 'bank-reconciliation', 'customers', 'appointments', 'appointments-calendar', 'appointments-reservations',
+    'appointments-clients', 'appointments-booking-page', 'appointments-services', 'appointments-professionals', 'appointments-reports',
+    'inventory-stock', 'inventory-entries', 'inventory-outlets',
     'inventory-transfers', 'inventory-warehouses', 'inventory-manage-requests', 'inventory-intelligence', 'inventory-lot-expiration',
     'products', 'products-detail-sales', 'purchases-suppliers', 'purchases-orders', 'purchases-receipts', 'profile', 'admin-approvals',
     'pos-quick-receivables', 'pos-quotations', 'pos-supervisor-pin'

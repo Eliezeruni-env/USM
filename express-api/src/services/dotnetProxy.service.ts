@@ -669,13 +669,16 @@ async function getDotnetUrl(): Promise<string> {
     return cachedDotnetUrl;
   }
 
-  const localCandidate = process.env.DOTNET_API_URL || 'http://localhost:8080';
-  const remoteCandidate = process.env.DOTNET_PROD_API_URL || 'https://cuadreenv-api-86ef5ddf9650.herokuapp.com';
+  const remoteCandidate = process.env.DOTNET_PROD_API_URL || process.env.DOTNET_API_URL || 'https://cuadreenv-api-86ef5ddf9650.herokuapp.com';
+  const localCandidate = process.env.DOTNET_API_URL && !process.env.DOTNET_API_URL.includes('herokuapp')
+    ? process.env.DOTNET_API_URL
+    : 'https://cuadreenv-api-86ef5ddf9650.herokuapp.com';
 
   const candidates = [
+    remoteCandidate,
+    'https://cuadreenv-api-86ef5ddf9650.herokuapp.com',
     localCandidate,
-    'http://localhost:8080',
-    remoteCandidate
+    'http://localhost:8080'
   ].filter(Boolean) as string[];
 
   const uniqueCandidates = Array.from(new Set(candidates));
@@ -683,7 +686,7 @@ async function getDotnetUrl(): Promise<string> {
   for (const candidate of uniqueCandidates) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 1200);
+      const timer = setTimeout(() => controller.abort(), 2000);
       const res = await fetch(`${candidate}/v1/users?page=1&pageSize=1`, {
         method: 'GET',
         signal: controller.signal,
@@ -697,7 +700,7 @@ async function getDotnetUrl(): Promise<string> {
     } catch (_) {}
   }
 
-  cachedDotnetUrl = localCandidate;
+  cachedDotnetUrl = remoteCandidate;
   lastDotnetCheck = now;
   return cachedDotnetUrl;
 }

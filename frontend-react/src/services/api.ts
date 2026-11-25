@@ -27,7 +27,7 @@ const api = axios.create({
 });
 
 export const getApiTarget = (): 'local' | 'remote' => {
-  if (typeof window === 'undefined') return 'local';
+  if (typeof window === 'undefined') return 'remote';
   const urlParams = new URLSearchParams(window.location.search);
   const qApi = urlParams.get('api')?.toLowerCase();
   if (qApi === 'remote' || qApi === 'prod' || qApi === 'heroku') {
@@ -38,7 +38,7 @@ export const getApiTarget = (): 'local' | 'remote' => {
     localStorage.setItem('usm_api_target', 'local');
     return 'local';
   }
-  return (localStorage.getItem('usm_api_target') as 'local' | 'remote') || 'local';
+  return (localStorage.getItem('usm_api_target') as 'local' | 'remote') || 'remote';
 };
 
 export const setApiTarget = (target: 'local' | 'remote') => {

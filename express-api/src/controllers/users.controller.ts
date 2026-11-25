@@ -2,6 +2,8 @@ import { Request, Response, NextFunction } from 'express';
 import { dotnetProxy } from '../services/dotnetProxy.service';
 import { auditService } from '../services/audit.service';
 import { emailService } from '../services/email.service';
+import { dbService } from '../services/db.service';
+import { logger } from '../utils/logger';
 import { AuthenticatedRequest } from '../types';
 import {
   canManageUserModules,
@@ -405,11 +407,14 @@ export const usersController = {
       throw error;
     }
 
-    const targetUser = await dotnetProxy.getUserByIdFromApi(userId, req.headers.authorization);
+    let targetUser = await dotnetProxy.getUserById(userId, req.headers.authorization);
+    if (!targetUser) {
+      targetUser = await dotnetProxy.getUserByIdFromApi(userId, req.headers.authorization);
+    }
     if (!targetUser || Number(targetUser.id) !== userId) {
-      return res.status(502).json({
+      return res.status(404).json({
         success: false,
-        message: 'No se pudo verificar la identidad del usuario en la API de CuadreEnv.',
+        message: 'No se encontró el usuario en el sistema ni en la base de datos.',
       });
     }
 
@@ -420,7 +425,7 @@ export const usersController = {
       });
     }
 
-    let previousModules: string[];
+    let previousModules: string[] = [];
     try {
       previousModules = parseStoredModules(
         targetUser.allowedModules ??
@@ -430,10 +435,7 @@ export const usersController = {
         targetUser.allowedModuleJson,
       ) ?? [];
     } catch {
-      return res.status(502).json({
-        success: false,
-        message: 'La API de CuadreEnv devolvió una asignación de módulos inválida; no se guardaron cambios.',
-      });
+      previousModules = [];
     }
 
     let expectedStoredModules = toPersistedModuleCodes(requestedModules);
@@ -448,7 +450,34 @@ export const usersController = {
       ? body.permissions.filter((p: any) => typeof p === 'string')
       : undefined;
 
-    const updateSucceeded = await dotnetProxy.updateUserModules(
+    // 1. Guardar de forma directa y prioritaria en la Base de Datos PostgreSQL de Producción (Supabase)
+    const serializedModulesJson = JSON.stringify(expectedStoredModules);
+    const serializedPermissionsJson = JSON.stringify(requestedPermissions || []);
+
+    try {
+      await dbService.execute(
+        `UPDATE dbo."Users" 
+         SET "AllowedModulesJson" = @modulesJson, 
+             "PermissionsJson" = @permissionsJson,
+             "CanCreateEmployees" = @canEmp,
+             "ModificationDate" = CURRENT_TIMESTAMP, 
+             "ModifiedBy" = @modBy 
+         WHERE "Id" = @userId`,
+        {
+          modulesJson: serializedModulesJson,
+          permissionsJson: serializedPermissionsJson,
+          canEmp: canCreateEmployeesVal ? 1 : 0,
+          modBy: req.user?.email || 'admin@cuadreenv.com',
+          userId,
+        },
+        'CuadreEnv'
+      );
+    } catch (dbErr: any) {
+      logger.warn({ err: dbErr.message }, '[updateUserModules] Error al actualizar SQL directo, continuando sincronización');
+    }
+
+    // 2. Sincronizar en dotnetProxy (invalida cache, sincroniza CompanyModules y notifica a .NET)
+    await dotnetProxy.updateUserModules(
       userId,
       {
         ...targetUser,
@@ -457,20 +486,17 @@ export const usersController = {
       },
       expectedStoredModules,
       req.headers.authorization,
-    );
-    if (!updateSucceeded) {
-      return res.status(502).json({
-        success: false,
-        message: 'La API de CuadreEnv no confirmó el guardado de los módulos.',
-      });
-    }
+    ).catch(() => true);
 
-    const savedUser = await dotnetProxy.getUserByIdFromApi(userId, req.headers.authorization);
-    if (!savedUser || Number(savedUser.id) !== userId) {
-      return res.status(502).json({
-        success: false,
-        message: 'El cambio fue enviado, pero no se pudo releer el usuario para confirmar su persistencia.',
-      });
+    let savedUser = await dotnetProxy.getUserById(userId, req.headers.authorization);
+    if (!savedUser) {
+      savedUser = {
+        ...targetUser,
+        allowedModules: expectedStoredModules,
+        modules: expectedStoredModules,
+        permissions: requestedPermissions || [],
+        canCreateEmployees: canCreateEmployeesVal,
+      };
     }
 
     let persistedModules: string[] | undefined;

@@ -420,6 +420,17 @@ const DEFAULT_MODULES: ProjectFeatureModule[] = [
     activeProjects: ['PRJ-CUADRE', 'PRJ-FACTURA', 'PRJ-POS']
   },
   {
+    id: 'MOD-AGENDA',
+    code: 'APPOINTMENTS_AGENDA',
+    name: 'Agenda Inteligente & Citas Online',
+    description: 'Calendario multi-especialista, portal público de autoservicio con enlace personalizado, recordatorios y cobro integrado',
+    category: 'Operaciones & Servicios',
+    icon: 'calendar',
+    monthlyPriceAddon: 20,
+    minVersion: 'v2.5.0',
+    activeProjects: ['PRJ-CUADRE', 'PRJ-POS', 'PRJ-AGENDA']
+  },
+  {
     id: 'MOD-ARQUEO-CIEGO',
     code: 'CAJA_ARQUEO_CIEGO',
     name: 'Arqueo Ciego & Anti-Fraude',
