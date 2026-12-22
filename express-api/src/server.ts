@@ -386,8 +386,8 @@ app.post(['/api/leads', '/v1/api/leads', '/v1/leads'], async (req: Request, res:
   }
 });
 
-// Protected API Routes
-app.use(authenticateJwt as express.RequestHandler);
+// Protected API Routes (scoped so the React SPA and static assets remain publicly accessible)
+app.use(['/api', '/v1', '/CompanySettings'], authenticateJwt as express.RequestHandler);
 app.use('/api/users', userRoutes);
 app.use('/v1/users', userRoutes);
 app.use('/api/v1/users', userRoutes);
