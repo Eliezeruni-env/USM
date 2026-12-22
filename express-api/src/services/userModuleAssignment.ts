@@ -9,7 +9,15 @@ const acceptedModuleIds = new Set([
   'corporate',
   'distribution',
   'detail-sales',
-  'detail_sales'
+  'detail_sales',
+  'quotations',
+  'services',
+  'appointments-citas',
+  'kiosk',
+  'standard',
+  'retail',
+  'distribution-b2b',
+  'enterprise'
 ].map((id) => id.toLowerCase()));
 
 export class ModuleAssignmentValidationError extends Error {

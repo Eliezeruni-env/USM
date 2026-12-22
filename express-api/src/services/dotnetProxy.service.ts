@@ -779,23 +779,25 @@ async function querySqlUsersAsync(forceRefresh = false): Promise<any[]> {
 let cachedDeletedCount = 0;
 let lastDeletedCountFetch = 0;
 
-function getCachedDeletedCount(): number {
+async function getCachedDeletedCount(): Promise<number> {
   const now = Date.now();
   if (now - lastDeletedCountFetch < 4000) {
     return cachedDeletedCount;
   }
-  for (const targetDb of ["CuadreEnv"]) {
-    try {
-      const sql = "SET QUOTED_IDENTIFIER ON; SET ANSI_NULLS ON; SET NOCOUNT ON; SELECT COUNT(1) AS Total FROM Users WHERE IsDeleted = 1;";
-      const cmd = `${getSqlCmdBase(targetDb)} -Q "${sql}" -h -1 -W`;
-      const out = execSync(cmd, { encoding: "utf8", timeout: 4000, stdio: ["pipe", "pipe", "ignore"] }).trim();
-      const num = parseInt(out, 10);
-      if (!isNaN(num) && num >= 0) {
-        cachedDeletedCount = num;
-        lastDeletedCountFetch = now;
-        return num;
-      }
-    } catch (_) {}
+  try {
+    const row = await dbService.queryOne<{ total?: number; Total?: number }>(
+      `SELECT COUNT(*)::int AS total FROM dbo.Users WHERE "IsDeleted" = true`,
+      undefined,
+      "CuadreEnv",
+    );
+    const num = Number(row?.total ?? row?.Total ?? 0);
+    if (!isNaN(num) && num >= 0) {
+      cachedDeletedCount = num;
+      lastDeletedCountFetch = now;
+      return num;
+    }
+  } catch (err: any) {
+    logger.warn({ err: err?.message || err }, "[DotnetProxy] Error contando usuarios eliminados en PostgreSQL");
   }
   return cachedDeletedCount;
 }
@@ -1282,37 +1284,35 @@ export const dotnetProxy: any = {
     const startIndex = (page - 1) * pageSize;
 
     let dbDeleted: any[] = [];
-    for (const targetDb of ["CuadreEnv"]) {
-      try {
-        const sql =
-          "SET QUOTED_IDENTIFIER ON; SET ANSI_NULLS ON; SET NOCOUNT ON; SELECT Id, FirstName, LastName, Identification, Email, UserName, Active, CompanyId, Role, LastLoginAt, IsSuperUser, AllowedModulesJson, PasswordHash, CreationDate, CreateBy, ModificationDate, ModifiedBy, IsDeleted FROM Users WHERE IsDeleted = 1 FOR JSON AUTO;";
-        const cmd = `${getSqlCmdBase(targetDb)} -Q "${sql}" -y 0`;
-        const out = execSync(cmd, {
-          encoding: "utf8",
-          timeout: 8000,
-          stdio: ["pipe", "pipe", "ignore"],
-        }).trim();
-        if (out) {
-          const lines = out.split(/\r?\n/).filter((l) => l && !l.startsWith("---") && !l.startsWith("JSON_F52E"));
-          const cleanJson = lines.join("").trim();
-          if (cleanJson) {
-            const parsed = JSON.parse(cleanJson);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-              dbDeleted = parsed.map(enrichDotnetUser).filter(Boolean);
-              break;
-            }
-          }
-        }
-      } catch (err: any) {
-        logger.warn({ err: err?.message || err }, `[DotnetProxy] Fallo leyendo eliminados en ${targetDb}`);
+    let dbQuerySucceeded = false;
+    try {
+      const rows = await dbService.query(
+        `SELECT u."Id", u."FirstName", u."LastName", u."Identification", u."Email", u."UserName",
+                u."Active", u."CompanyId", c."Name" AS "CompanyName", u."Role", u."LastLoginAt",
+                u."IsSuperUser", u."AllowedModulesJson", u."CreationDate", u."CreateBy",
+                u."ModificationDate", u."ModifiedBy", u."IsDeleted"
+         FROM dbo.Users u
+         LEFT JOIN dbo.Companies c ON c."Id" = u."CompanyId"
+         WHERE u."IsDeleted" = true
+         ORDER BY u."ModificationDate" DESC NULLS LAST, u."Id" DESC`,
+        undefined,
+        "CuadreEnv",
+      );
+      dbQuerySucceeded = true;
+      if (Array.isArray(rows) && rows.length > 0) {
+        dbDeleted = rows.map(enrichDotnetUser).filter(Boolean);
       }
+    } catch (err: any) {
+      logger.warn({ err: err?.message || err }, "[DotnetProxy] Fallo leyendo eliminados en PostgreSQL");
     }
 
     const allDeleted = [...dbDeleted];
-    for (const m of deletedMockUsers) {
-      if (!allDeleted.some((d) => (d.id || d.Id) === m.id)) {
-        const enriched = enrichDotnetUser(m);
-        if (enriched) allDeleted.push(enriched);
+    if (!dbQuerySucceeded) {
+      for (const m of deletedMockUsers) {
+        if (!allDeleted.some((d) => (d.id || d.Id) === m.id)) {
+          const enriched = enrichDotnetUser(m);
+          if (enriched) allDeleted.push(enriched);
+        }
       }
     }
 
@@ -1744,7 +1744,7 @@ export const dotnetProxy: any = {
             total: dbUsers.length,
             active: dbUsers.filter((u) => Boolean(u.Active ?? u.active)).length,
             inactive: dbUsers.filter((u) => !Boolean(u.Active ?? u.active)).length,
-            deleted: getCachedDeletedCount(),
+            deleted: await getCachedDeletedCount(),
             activeSessionsToday: dbUsers.filter(
               (u) => u.LastLoginAt ?? u.lastLoginAt,
             ).length,
@@ -3626,6 +3626,7 @@ export const dotnetProxy: any = {
     const user = await this.getUserById(id, token);
     const resolvedNumId = user?.id ? Number(user.id) : (parseInt(strId, 10) || null);
 
+    let dotnetSucceeded = false;
     try {
       const dotnetRes = await callDotnet(
         `/v1/users/${encodeURIComponent(strId)}`,
@@ -3636,33 +3637,42 @@ export const dotnetProxy: any = {
       );
 
       if (dotnetRes) {
+        dotnetSucceeded = true;
         invalidateUsersCache();
       }
     } catch (error) {
-      if (!shouldRetryLocallyWithDevBypass(error, performedBy)) {
-        throw error;
-      }
       logger.warn(
-        "[DotnetProxy] Fallo al eliminar en API .NET, usando persistencia LocalDB/local.",
+        "[DotnetProxy] Fallo al eliminar en API .NET, aplicando persistencia directa en PostgreSQL.",
       );
     }
 
     const cleanModBy = String(performedBy?.email || currentId || "1").replace(/'/g, "''");
 
+    let dbSucceeded = false;
     try {
       if (resolvedNumId && resolvedNumId > 0) {
-        await dbService.execute(
+        const affected = await dbService.execute(
           `UPDATE dbo.Users SET "IsDeleted" = true, "Active" = false, "ModificationDate" = CURRENT_TIMESTAMP, "ModifiedBy" = @modBy WHERE "Id" = @numId`,
           { modBy: cleanModBy, numId: resolvedNumId },
           "CuadreEnv"
         );
+        dbSucceeded = affected > 0;
       }
     } catch (err: any) {
       logger.warn(
         { err: err.message },
-        `[DotnetProxy] Error eliminando usuario #${id} en SQL Server`,
+        `[DotnetProxy] Error eliminando usuario #${id} en PostgreSQL`,
       );
+      if (!dotnetSucceeded) {
+        throw err;
+      }
     }
+
+    if (resolvedNumId) {
+      sessionService.invalidateUserSessions(resolvedNumId);
+      sessionService.invalidateUserSessions(strId);
+    }
+    invalidateUsersCache();
 
     const index = resolvedNumId ? mockUsers.findIndex((u) => u.id === resolvedNumId) : -1;
     let removedUser: any = null;

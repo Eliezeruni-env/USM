@@ -312,23 +312,35 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     if (!userToToggleStatus) return;
     setIsUpdatingStatus(true);
     try {
-      const newStatus = !userToToggleStatus.active;
-      await userService.toggleStatus(userToToggleStatus.id, newStatus, options);
-      setUsers(prev => prev.map(u => u.id === userToToggleStatus.id ? { ...u, active: newStatus } : u));
+      const targetUser = userToToggleStatus;
+      const newStatus = !targetUser.active;
+      await userService.toggleStatus(targetUser.id, newStatus, options);
+      const leavesCurrentView =
+        (userView === "active" && !newStatus) ||
+        (userView === "inactive" && newStatus) ||
+        (userView === "deleted" && newStatus);
+      setUsers(prev =>
+        leavesCurrentView
+          ? prev.filter(u => u.id !== targetUser.id)
+          : prev.map(u => u.id === targetUser.id ? { ...u, active: newStatus, isDeleted: newStatus ? false : u.isDeleted } : u)
+      );
+      if (drawerUser && drawerUser.id === targetUser.id) {
+        setDrawerUser({ ...drawerUser, active: newStatus, isDeleted: newStatus ? false : drawerUser.isDeleted });
+      }
       if (!newStatus) {
         showToast(
-          `⚠️ Usuario "${userToToggleStatus.fullName || userToToggleStatus.userName}" DESACTIVADO. Su acceso a CuadreEnv SaaS ha sido revocado y sus sesiones bloqueadas.`,
+          `⚠️ Usuario "${targetUser.fullName || targetUser.userName}" DESACTIVADO. Su acceso a CuadreEnv SaaS ha sido revocado y sus sesiones bloqueadas.`,
           "info"
         );
       } else {
         showToast(
-          `✅ Usuario "${userToToggleStatus.fullName || userToToggleStatus.userName}" REACTIVADO. Su acceso a CuadreEnv SaaS ha sido restaurado exitosamente.`,
+          `✅ Usuario "${targetUser.fullName || targetUser.userName}" REACTIVADO. Su acceso a CuadreEnv SaaS ha sido restaurado exitosamente.`,
           "success"
         );
       }
       setStatusModalOpen(false);
       setUserToToggleStatus(null);
-      fetchUsers();
+      await fetchUsers();
     } catch (err: any) {
       showToast(err.message || 'Error al cambiar estatus de usuario', "error");
     } finally {
@@ -348,12 +360,17 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     if (!userToDelete) return;
     setIsDeletingUser(true);
     try {
-      await userService.delete(userToDelete.id);
-      setUsers(prev => prev.filter(u => u.id !== userToDelete.id));
+      const targetUser = userToDelete;
+      await userService.delete(targetUser.id);
+      setUsers(prev => prev.filter(u => u.id !== targetUser.id));
       setTotalUsers(prev => Math.max(0, prev - 1));
-      showToast(`Usuario ${userToDelete.fullName} eliminado exitosamente.`);
+      if (drawerUser && drawerUser.id === targetUser.id) {
+        setIsDrawerOpen(false);
+        setDrawerUser(null);
+      }
+      showToast(`Usuario ${targetUser.fullName} eliminado exitosamente.`);
       setUserToDelete(null);
-      fetchUsers();
+      await fetchUsers();
     } catch (err: any) {
       showToast(err.message || "Error al eliminar usuario", "error");
     } finally {

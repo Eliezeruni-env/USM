@@ -459,14 +459,12 @@ export const usersController = {
         `UPDATE dbo."Users" 
          SET "AllowedModulesJson" = @modulesJson, 
              "PermissionsJson" = @permissionsJson,
-             "CanCreateEmployees" = @canEmp,
              "ModificationDate" = CURRENT_TIMESTAMP, 
              "ModifiedBy" = @modBy 
          WHERE "Id" = @userId`,
         {
           modulesJson: serializedModulesJson,
           permissionsJson: serializedPermissionsJson,
-          canEmp: canCreateEmployeesVal ? 1 : 0,
           modBy: req.user?.email || 'admin@cuadreenv.com',
           userId,
         },
