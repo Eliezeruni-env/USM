@@ -1,7 +1,16 @@
-import { CUADRE_ENV_ALL_ITEMS } from '../constants/modules.constant';
+import { CUADRE_ENV_ALL_ITEMS, SAAS_MODULES } from '../constants/modules.constant';
 import { AuthenticatedUser } from '../types';
 
-const menuModuleIds = new Set(CUADRE_ENV_ALL_ITEMS.map((item) => item.id));
+const acceptedModuleIds = new Set([
+  ...CUADRE_ENV_ALL_ITEMS.map((item) => item.id),
+  ...SAAS_MODULES.map((module) => module.code),
+  'category',
+  'categories',
+  'corporate',
+  'distribution',
+  'detail-sales',
+  'detail_sales'
+].map((id) => id.toLowerCase()));
 
 export class ModuleAssignmentValidationError extends Error {
   constructor(message: string) {
@@ -28,15 +37,31 @@ export function parseRequestedModules(value: unknown): string[] {
     return [];
   }
 
-  const rawList = (parsed as unknown[])
-    .map((module) => String(module || '').trim())
-    .filter(Boolean);
+  const rawList = (parsed as unknown[]).map((module) => String(module ?? '').trim());
 
-  if (rawList.includes('*') || rawList.includes('ALL') || rawList.includes('all')) {
+  if (rawList.some((module) => !module)) {
+    throw new ModuleAssignmentValidationError('Los módulos no pueden estar vacíos.');
+  }
+
+  const hasWildcard = rawList.some((module) => ['*', 'all'].includes(module.toLowerCase()));
+  if (hasWildcard && rawList.length !== 1) {
+    throw new ModuleAssignmentValidationError('El comodín debe asignarse por sí solo.');
+  }
+  if (hasWildcard) {
     return ['*'];
   }
 
-  return [...new Set(rawList)];
+  const normalized = rawList.map((module) => module.toLowerCase());
+  if (new Set(normalized).size !== normalized.length) {
+    throw new ModuleAssignmentValidationError('No se permiten módulos duplicados.');
+  }
+
+  const invalidModule = rawList.find((module) => !acceptedModuleIds.has(module.toLowerCase()));
+  if (invalidModule) {
+    throw new ModuleAssignmentValidationError(`Módulo no reconocido: ${invalidModule}.`);
+  }
+
+  return rawList;
 }
 
 export function parseStoredModules(value: unknown): string[] | undefined {
@@ -97,19 +122,8 @@ export function toPersistedModuleCodes(modules: string[]): string[] {
 export function isGlobalOperator(operator: AuthenticatedUser | undefined): boolean {
   if (!operator) return false;
   const role = String(operator.role || '').trim().toLowerCase();
-  const email = String(operator.email || '').trim().toLowerCase();
 
-  return (
-    operator.isSuperAdmin === true ||
-    operator.isSuperUser === true ||
-    role === 'superadmin' ||
-    email.startsWith('admin@') ||
-    email.includes('peliezer') ||
-    Number(operator.companyId) === 1 || // Empresa matriz / operadora de la plataforma
-    operator.companyId === null ||
-    operator.companyId === undefined ||
-    operator.companyId === 0
-  );
+  return operator.isSuperAdmin === true || operator.isSuperUser === true || role === 'superadmin';
 }
 
 export function canManageUserModules(
@@ -117,6 +131,20 @@ export function canManageUserModules(
   targetCompanyId: unknown,
 ): boolean {
   if (!operator) return false;
-  return true; // En el USM el operador administrativo tiene acceso total para gestionar módulos de cualquier usuario y empresa
+  if (isGlobalOperator(operator)) return true;
+
+  const role = String(operator.role || '').trim().toLowerCase();
+  const tenantAdminRoles = new Set(['admin', 'administrator', 'administrador', 'companyadmin', 'tenantadmin']);
+  const operatorCompanyId = Number(operator.companyId);
+  const targetId = Number(targetCompanyId);
+
+  return (
+    tenantAdminRoles.has(role) &&
+    Number.isSafeInteger(operatorCompanyId) &&
+    operatorCompanyId > 0 &&
+    Number.isSafeInteger(targetId) &&
+    targetId > 0 &&
+    operatorCompanyId === targetId
+  );
 }
 

@@ -12,7 +12,7 @@
         "build": "npm --prefix express-api run build && npm --prefix frontend-react run build",
         "build:backend": "npm --prefix express-api run build",
         "build:frontend": "npm --prefix frontend-react run build",
-        "test": "npm --prefix express-api run test:alignment",
+        "test": "npm --prefix express-api run test",
         "db:deploy": "npm --prefix express-api run db:deploy"
     },
     "devDependencies": {

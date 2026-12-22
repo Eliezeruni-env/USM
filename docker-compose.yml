@@ -16,17 +16,18 @@ services:
       - NODE_ENV=production
       - PORT=3000
       - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:8080,http://localhost:5173}
-      - JWT_SECRET=${JWT_SECRET:-cuadreenv_super_secure_production_jwt_key_2026_xyz}
-      - REFRESH_SECRET=${REFRESH_SECRET:-cuadreenv_super_secure_refresh_token_key_2026_abc}
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}
+      - REFRESH_SECRET=${REFRESH_SECRET:?REFRESH_SECRET is required}
       - JWT_ISSUER=onion-api
       - JWT_AUDIENCE=onion-api-audience
-      - SQL_SERVER_HOST=${SQL_SERVER_HOST:-sqlserver}
+      - SQL_SERVER_HOST=${SQL_SERVER_HOST:?SQL_SERVER_HOST must point to a reachable SQL Server}
       - SQL_SERVER_DB=${SQL_SERVER_DB:-CuadreEnv}
-      - SQL_SERVER_USER=${SQL_SERVER_USER:-sa}
-      - SQL_SERVER_PASSWORD=${SQL_SERVER_PASSWORD:-YourStrong@Passw0rd}
+      - SQL_SERVER_USER=${SQL_SERVER_USER:?SQL_SERVER_USER is required}
+      - SQL_SERVER_PASSWORD=${SQL_SERVER_PASSWORD:?SQL_SERVER_PASSWORD is required}
       - USER_MANAGEMENT_EMAIL=${USER_MANAGEMENT_EMAIL:-admin@cuadreenv.com}
-      - USER_MANAGEMENT_PASSWORD=${USER_MANAGEMENT_PASSWORD:-Cuadre2026!}
-      - SAAS_ENTITLEMENTS_API_KEY=${SAAS_ENTITLEMENTS_API_KEY:-cuadreenv-satellite-internal-entitlements-key-2026}
+      - USER_MANAGEMENT_PASSWORD=${USER_MANAGEMENT_PASSWORD:?USER_MANAGEMENT_PASSWORD is required}
+      - SAAS_ENTITLEMENTS_API_KEY=${SAAS_ENTITLEMENTS_API_KEY:?SAAS_ENTITLEMENTS_API_KEY is required}
+      - DATABASE_URL=${DATABASE_URL:?DATABASE_URL is required for the Leads workflow}
       - USE_DOTNET_API=false
     env_file:
       - ./express-api/.env

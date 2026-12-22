@@ -11,6 +11,7 @@ const isProd = nodeEnv === 'production';
 
 const jwtSecret = process.env.JWT_SECRET || process.env.DOTNET_JWT_KEY || (isProd ? '' : 'dev-local-key-please-change-in-production-32chars!');
 const refreshSecret = process.env.REFRESH_SECRET || (isProd ? '' : 'cuadreenv_refresh_token_super_secret_key_2026_dev_32chars!');
+const userManagementPassword = process.env.USER_MANAGEMENT_PASSWORD || (isProd ? '' : 'admin123');
 const jwtIssuer = process.env.JWT_ISSUER || process.env.DOTNET_JWT_ISSUER || 'onion-api';
 const jwtAudience = process.env.JWT_AUDIENCE || process.env.DOTNET_JWT_AUDIENCE || 'onion-api-audience';
 
@@ -21,6 +22,10 @@ if (isProd) {
   }
   if (!refreshSecret || refreshSecret.length < 32 || refreshSecret.includes('dev')) {
     console.error('[FATAL SECURITY ERROR] En producción, REFRESH_SECRET es obligatorio, debe tener >= 32 caracteres y no contener palabras de prueba.');
+    process.exit(1);
+  }
+  if (!userManagementPassword || userManagementPassword.length < 12) {
+    console.error('[FATAL SECURITY ERROR] En producción, USER_MANAGEMENT_PASSWORD es obligatorio y debe tener al menos 12 caracteres.');
     process.exit(1);
   }
 }
@@ -35,7 +40,7 @@ export const config = {
   jwtAudience,
   saasEntitlementsApiKey: process.env.SAAS_ENTITLEMENTS_API_KEY || '',
   userManagementEmail: process.env.USER_MANAGEMENT_EMAIL || 'admin@cuadre.com',
-  userManagementPassword: process.env.USER_MANAGEMENT_PASSWORD || 'admin123',
+  userManagementPassword,
   dotnetApiUrl: process.env.DOTNET_API_URL || 'http://localhost:52510',
   useDotnetApi: process.env.USE_DOTNET_API !== 'false',
   db: {

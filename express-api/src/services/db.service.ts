@@ -1,175 +1,213 @@
+import sql, { ConnectionPool } from 'mssql';
 import { Pool } from 'pg';
 import { config } from '../config/env';
 import { logger } from '../utils/logger';
 
-// Pool holder
-let poolPromise: Promise<Pool> | null = null;
+const sqlPools = new Map<string, Promise<ConnectionPool>>();
+let postgresPoolPromise: Promise<Pool> | null = null;
 
-async function initPool(): Promise<Pool> {
-  const connectionString = process.env.DATABASE_URL || process.env.SUPABASE_DB_URL;
-  
-  if (connectionString && connectionString.startsWith('postgres')) {
-    logger.info('[DB] Inicializando conexion a PostgreSQL (Supabase)...');
-    const pool = new Pool({
-      connectionString,
-      ssl: { rejectUnauthorized: false },
+async function initSqlPool(database: string): Promise<ConnectionPool> {
+  const isLocalDb = process.platform === 'win32' && /localdb/i.test(config.db.host);
+  const hostParts = config.db.host.match(/^(.+),(\d+)$/);
+  const client = isLocalDb ? require('mssql/msnodesqlv8') : sql;
+  const pool = new client.ConnectionPool({
+    server: hostParts ? hostParts[1] : config.db.host,
+    ...(hostParts ? { port: Number(hostParts[2]) } : {}),
+    database,
+    ...(isLocalDb
+      ? {}
+      : {
+          user: config.db.user || undefined,
+          password: config.db.password || undefined
+        }),
+    pool: {
       max: 10,
-      idleTimeoutMillis: 30000,
-      connectionTimeoutMillis: 10000
-    });
-
-    // Test connection
-    const client = await pool.connect();
-    try {
-      const res = await client.query('SELECT version();');
-      logger.info({ version: res.rows[0]?.version }, '[DB] Conexion exitosa a PostgreSQL');
-    } finally {
-      client.release();
+      min: 0,
+      idleTimeoutMillis: 30000
+    },
+    connectionTimeout: 10000,
+    requestTimeout: 30000,
+    options: {
+      ...(isLocalDb ? { trustedConnection: true } : {}),
+      encrypt: process.env.SQL_SERVER_ENCRYPT === 'true',
+      trustServerCertificate: process.env.SQL_SERVER_TRUST_SERVER_CERTIFICATE !== 'false'
     }
+  }) as ConnectionPool;
 
+  try {
+    await pool.connect();
+    await pool.request().query('SELECT 1 AS connected');
+    logger.info({ host: config.db.host, database }, '[DB] Conexión exitosa a SQL Server');
     return pool;
+  } catch (error) {
+    await pool.close().catch(() => undefined);
+    throw error;
   }
-
-  // Fallback si no hay Postgres configurado
-  throw new Error('[DB] DATABASE_URL no configurada para PostgreSQL.');
 }
 
-export async function getDbPool(): Promise<Pool> {
-  if (!poolPromise) {
-    poolPromise = initPool().catch((err) => {
-      logger.error({ err: err.message }, '[DB] Error inicializando pool de PostgreSQL');
-      poolPromise = null;
-      throw err;
-    });
-  }
+async function getSqlServerPool(targetDb?: string): Promise<ConnectionPool> {
+  const database = targetDb?.trim() || config.db.database;
+  const existing = sqlPools.get(database);
+  if (existing) return existing;
+
+  const poolPromise = initSqlPool(database).catch((error: any) => {
+    sqlPools.delete(database);
+    logger.error(
+      { err: error.message, host: config.db.host, database },
+      '[DB] Error inicializando pool de SQL Server'
+    );
+    throw error;
+  });
+  sqlPools.set(database, poolPromise);
   return poolPromise;
 }
 
-/**
- * Traduce consultas genericas estilo T-SQL a PostgreSQL
- * Convierte parametros nombrados @param a numerados $1, $2...
- * Normaliza nombres entre corchetes [Users] a comillas dobles "Users"
- */
-function translateQuery(sql: string, params?: Record<string, any>): { text: string; values: any[] } {
-  // 0. Proteger literales de cadena ('...') para evitar que reemplazos de palabras clave modifiquen contenidos JSON o texto
-  const stringLiterals: string[] = [];
-  let text = sql.replace(/'(?:''|[^'])*'/g, (match) => {
-    stringLiterals.push(match);
-    return `__SQL_STR_LITERAL_${stringLiterals.length - 1}__`;
+async function initPostgresPool(): Promise<Pool> {
+  const connectionString = process.env.DATABASE_URL || process.env.SUPABASE_DB_URL;
+  if (!connectionString || !connectionString.startsWith('postgres')) {
+    throw new Error('[DB] DATABASE_URL no configurada para PostgreSQL (base de datos de prospectos).');
+  }
+
+  logger.info('[DB] Inicializando conexión PostgreSQL para prospectos...');
+  const pool = new Pool({
+    connectionString,
+    ssl: process.env.PGSSL === 'disable'
+      ? false
+      : { rejectUnauthorized: process.env.PGSSL_REJECT_UNAUTHORIZED !== 'false' },
+    max: 10,
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 10000
   });
 
-  // 1. Remover referencias al esquema dbo. (dbo.Tabla o dbo.[Tabla])
-  text = text.replace(/\bdbo\./gi, '');
-
-  // 2. Reemplazar corchetes [col] por "col"
-  text = text.replace(/\[([a-zA-Z0-9_]+)\]/g, '"$1"');
-
-  // 3. Tablas conocidas de CuadreEnv que requieren comillas dobles en PostgreSQL (case-sensitive)
-  const KNOWN_TABLES = [
-    'Users', 'Companies', 'UserCompanies', 'Roles', 'Permissions', 'RolePermissions',
-    'Categories', 'Products', 'CashRegisters', 'CashSessions', 'CashMovements',
-    'Customers', 'Suppliers', 'Sales', 'SaleDetails', 'Payments', 'FiscalSequences',
-    'InvoiceSequences', 'AuditLogs', 'Warehouses', 'Inventories', 'TenantSettings',
-    'CompanySettings', 'CompanyModules', 'CompanyProjects', 'SubscriptionPlans', 'Taxpayers'
-  ];
-
-  for (const table of KNOWN_TABLES) {
-    const tableRegex = new RegExp(`(?<!["a-zA-Z0-9_])\\b${table}\\b(?!["a-zA-Z0-9_])`, 'gi');
-    text = text.replace(tableRegex, `"${table}"`);
+  const client = await pool.connect();
+  try {
+    const result = await client.query('SELECT version();');
+    logger.info({ version: result.rows[0]?.version }, '[DB] Conexión exitosa a PostgreSQL');
+  } finally {
+    client.release();
   }
 
-  // 3.5. Columnas comunes con alias (ej: c.Id, u.CompanyId) que requieren comillas dobles en PostgreSQL
-  const KNOWN_COLUMNS = [
-    'Id', 'Name', 'Email', 'FirstName', 'LastName', 'CompanyId', 'UserId', 'Role',
-    'Active', 'IsDeleted', 'CreationDate', 'ModificationDate', 'CreateBy', 'ModifiedBy',
-    'PasswordHash', 'UserName', 'PhoneNumber', 'Identification', 'BirthDate', 'Gender',
-    'AllowedModulesJson', 'IsSuperUser', 'PlanName', 'PlanPrice', 'MaxEmployees',
-    'MaxTerminals', 'ExpirationDate', 'Rnc', 'Address', 'Phone', 'City', 'Country',
-    'OperatingLocation', 'IpAddress', 'Latitude', 'Longitude', 'LastLoginAt', 'LastLoginIp',
-    'CanAccessMobilePOS', 'CanChangeThemeAndLanguage', 'CanConfigureFiscalReceipt', 'CanOpenCashDrawer'
-  ];
+  return pool;
+}
 
-  for (const col of KNOWN_COLUMNS) {
-    const aliasColRegex = new RegExp(`(\\b[a-zA-Z0-9_]+)\\.${col}\\b(?!")`, 'g');
-    text = text.replace(aliasColRegex, `$1."${col}"`);
+/**
+ * PostgreSQL pool reserved for the Leads workflow; CuadreEnv business data
+ * is queried through the SQL Server-backed DatabaseService below.
+ */
+export async function getDbPool(): Promise<Pool> {
+  if (!postgresPoolPromise) {
+    postgresPoolPromise = initPostgresPool().catch((error: any) => {
+      logger.error({ err: error.message }, '[DB] Error inicializando pool de PostgreSQL');
+      postgresPoolPromise = null;
+      throw error;
+    });
   }
+  return postgresPoolPromise;
+}
 
-  // 4. Reemplazar funciones comunes de SQL Server
-  text = text.replace(/\bGETDATE\(\)/gi, 'CURRENT_TIMESTAMP');
-  text = text.replace(/\bGETUTCDATE\(\)/gi, 'CURRENT_TIMESTAMP');
-  text = text.replace(/\bSYSUTCDATETIME\(\)/gi, 'CURRENT_TIMESTAMP');
-  text = text.replace(/\bISNULL\(/gi, 'COALESCE(');
-  text = text.replace(/\bTOP\s+(\d+)\b/gi, ''); // Se maneja con LIMIT si aplica
+function normalizeSqlServerBooleans(query: string): string {
+  const stringLiterals: string[] = [];
+  const protectedQuery = query.replace(/'(?:''|[^'])*'/g, (literal) => {
+    stringLiterals.push(literal);
+    return `__SQL_LITERAL_${stringLiterals.length - 1}__`;
+  });
 
-  // 5. Remover USE [Database];
-  text = text.replace(/USE\s+["']?[a-zA-Z0-9_]+["']?;\s*/gi, '');
-
-  // 6. Normalizar comparaciones booleanas T-SQL (= 0 / = 1) para IsDeleted y Active
-  text = text.replace(/([a-zA-Z0-9_.]*)"?IsDeleted"?\s*=\s*0\b/gi, '($1"IsDeleted" = false OR $1"IsDeleted" IS NULL)');
-  text = text.replace(/([a-zA-Z0-9_.]*)"?IsDeleted"?\s*=\s*1\b/gi, '$1"IsDeleted" = true');
-  text = text.replace(/([a-zA-Z0-9_.]*)"?Active"?\s*=\s*1\b/gi, '$1"Active" = true');
-  text = text.replace(/([a-zA-Z0-9_.]*)"?Active"?\s*=\s*0\b/gi, '($1"Active" = false OR $1"Active" IS NULL)');
-
-  // 7. Restaurar los literales de cadena protegidos
-  text = text.replace(/__SQL_STR_LITERAL_(\d+)__/g, (_, idx) => stringLiterals[Number(idx)]);
-
-  const values: any[] = [];
-  if (params && Object.keys(params).length > 0) {
-    let index = 1;
-    for (const [key, val] of Object.entries(params)) {
-      const regex = new RegExp(`@${key}\\b`, 'g');
-      if (regex.test(text)) {
-        text = text.replace(regex, `$${index}`);
-        values.push(val);
-        index++;
-      }
-    }
-  }
-
-  return { text, values };
+  return protectedQuery
+    .replace(/\btrue\b/gi, '1')
+    .replace(/\bfalse\b/gi, '0')
+    .replace(/__SQL_LITERAL_(\d+)__/g, (_match, index) => stringLiterals[Number(index)]);
 }
 
 export class DatabaseService {
   getDriver(): string {
-    return 'postgres';
+    return 'mssql';
   }
 
-  async query<T = any>(sqlQuery: string, params?: Record<string, any>, _targetDb?: string): Promise<T[]> {
+  async query<T = any>(
+    sqlQuery: string,
+    params?: Record<string, any>,
+    targetDb?: string
+  ): Promise<T[]> {
     try {
-      const pool = await getDbPool();
-      const { text, values } = translateQuery(sqlQuery, params);
-      const result = await pool.query(text, values);
-      return (result.rows || []) as T[];
-    } catch (err: any) {
-      logger.error({ err: err.message, query: sqlQuery.substring(0, 120) }, '[DB] Error ejecutando consulta SQL');
-      throw err;
+      const pool = await getSqlServerPool(targetDb);
+      const request = pool.request();
+      for (const [name, value] of Object.entries(params || {})) {
+        const parameterName = name.replace(/^@/, '');
+        if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(parameterName)) {
+          throw new Error(`Nombre de parámetro SQL inválido: ${name}`);
+        }
+        request.input(parameterName, value === undefined ? null : value);
+      }
+
+      const result = await request.query<T>(normalizeSqlServerBooleans(sqlQuery));
+      return result.recordset || [];
+    } catch (error: any) {
+      logger.error(
+        { err: error.message, query: sqlQuery.substring(0, 120), targetDb },
+        '[DB] Error ejecutando consulta SQL Server'
+      );
+      throw error;
     }
   }
 
-  async queryOne<T = any>(sqlQuery: string, params?: Record<string, any>, targetDb?: string): Promise<T | null> {
+  async queryMany<T = any>(
+    sqlQuery: string,
+    params?: Record<string, any>,
+    targetDb?: string
+  ): Promise<T[]> {
+    return this.query<T>(sqlQuery, params, targetDb);
+  }
+
+  async queryOne<T = any>(
+    sqlQuery: string,
+    params?: Record<string, any>,
+    targetDb?: string
+  ): Promise<T | null> {
     const rows = await this.query<T>(sqlQuery, params, targetDb);
     return rows.length > 0 ? rows[0] : null;
   }
 
-  async execute(sqlStatement: string, params?: Record<string, any>, _targetDb?: string): Promise<number> {
+  async execute(
+    sqlStatement: string,
+    params?: Record<string, any>,
+    targetDb?: string
+  ): Promise<number> {
     try {
-      const pool = await getDbPool();
-      const { text, values } = translateQuery(sqlStatement, params);
-      const result = await pool.query(text, values);
-      return result.rowCount ?? 0;
-    } catch (err: any) {
-      logger.error({ err: err.message, stmt: sqlStatement.substring(0, 120) }, '[DB] Error ejecutando sentencia SQL');
-      throw err;
+      const pool = await getSqlServerPool(targetDb);
+      const request = pool.request();
+      for (const [name, value] of Object.entries(params || {})) {
+        const parameterName = name.replace(/^@/, '');
+        if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(parameterName)) {
+          throw new Error(`Nombre de parámetro SQL inválido: ${name}`);
+        }
+        request.input(parameterName, value === undefined ? null : value);
+      }
+
+      const result = await request.query(normalizeSqlServerBooleans(sqlStatement));
+      return result.rowsAffected.reduce((total, affected) => total + affected, 0);
+    } catch (error: any) {
+      logger.error(
+        { err: error.message, stmt: sqlStatement.substring(0, 120), targetDb },
+        '[DB] Error ejecutando sentencia SQL Server'
+      );
+      throw error;
     }
   }
 
   async close(): Promise<void> {
-    if (poolPromise) {
+    const sqlPoolPromises = Array.from(sqlPools.values());
+    const closeSqlPools = sqlPoolPromises.map(async (poolPromise) => {
       const pool = await poolPromise;
-      await pool.end();
-      poolPromise = null;
-      logger.info('[DB] Pool de PostgreSQL cerrado');
-    }
+      await pool.close();
+    });
+    const closePostgres = postgresPoolPromise
+      ? postgresPoolPromise.then((pool) => pool.end())
+      : Promise.resolve();
+
+    await Promise.all([...closeSqlPools, closePostgres]);
+    sqlPools.clear();
+    postgresPoolPromise = null;
+    logger.info('[DB] Pools de SQL Server y PostgreSQL cerrados');
   }
 }
 

@@ -813,6 +813,7 @@ export default function ProjectModulesPage() {
                     <option value="Fiscal & Facturación">Fiscal &amp; Facturación</option>
                     <option value="Caja & Arqueo">Caja &amp; Arqueo</option>
                     <option value="Operaciones & Stock">Operaciones &amp; Stock</option>
+                    <option value="Operaciones & Servicios">Operaciones &amp; Servicios</option>
                     <option value="Comercial & CRM">Comercial &amp; CRM</option>
                     <option value="Seguridad & Auditoría">Seguridad &amp; Auditoría</option>
                   </select>

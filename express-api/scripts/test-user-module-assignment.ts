@@ -6,7 +6,9 @@ import {
   parseStoredModules,
   toPersistedModuleCodes,
 } from '../src/services/userModuleAssignment';
+import { dbService } from '../src/services/db.service';
 
+assert.equal(dbService.getDriver(), 'mssql');
 assert.deepEqual(parseRequestedModules([]), []);
 assert.deepEqual(parseRequestedModules(['sales', 'cash-register', 'customers']), [
   'sales',

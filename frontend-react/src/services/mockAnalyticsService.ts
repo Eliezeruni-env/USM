@@ -58,7 +58,7 @@ export interface ProjectFeatureModule {
   code: string;
   name: string;
   description: string;
-  category: 'Fiscal & Facturación' | 'Caja & Arqueo' | 'Operaciones & Stock' | 'Comercial & CRM' | 'Seguridad & Auditoría';
+  category: 'Fiscal & Facturación' | 'Caja & Arqueo' | 'Operaciones & Stock' | 'Operaciones & Servicios' | 'Comercial & CRM' | 'Seguridad & Auditoría';
   icon: string;
   monthlyPriceAddon: number;
   minVersion: string;
@@ -428,7 +428,7 @@ const DEFAULT_MODULES: ProjectFeatureModule[] = [
     icon: 'calendar',
     monthlyPriceAddon: 20,
     minVersion: 'v2.5.0',
-    activeProjects: ['PRJ-CUADRE', 'PRJ-POS', 'PRJ-AGENDA']
+    activeProjects: ['PRJ-CUADRE', 'PRJ-POS']
   },
   {
     id: 'MOD-ARQUEO-CIEGO',

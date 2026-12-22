@@ -5,6 +5,7 @@
 
 import fs from 'fs';
 import path from 'path';
+import { config } from '../src/config/env';
 import { dbService } from '../src/services/db.service';
 import { logger } from '../src/utils/logger';
 
@@ -27,6 +28,7 @@ async function deployMigrations() {
     const filePath = path.join(dbDir, file);
     console.log(`\n>>> Aplicando migración: ${file}`);
     const content = fs.readFileSync(filePath, 'utf-8');
+    let targetDb = config.db.database;
 
     // Dividir por bloques GO (estándar T-SQL)
     const batches = content
@@ -41,12 +43,14 @@ async function deployMigrations() {
 
       if (!batch) continue;
 
-      // Ignorar cambios de USE database si estamos conectados directamente a CuadreEnv
-      if (batch.toLowerCase().startsWith('use [') || batch.toLowerCase().startsWith('use ')) {
+      const useDatabase = batch.match(/^USE\s+(?:\[([^\]]+)\]|([a-zA-Z0-9_]+))\s*;?$/i);
+      if (useDatabase) {
+        targetDb = useDatabase[1] || useDatabase[2];
         continue;
       }
+
       try {
-        await dbService.execute(batch, {}, 'CuadreEnv');
+        await dbService.execute(batch, undefined, targetDb);
       } catch (err: any) {
         // Si el error es advertencia de índice existente o tabla ya creada, continuar (idempotencia)
         if (
@@ -55,9 +59,15 @@ async function deployMigrations() {
           err.message.includes('Column names in each table must be unique') ||
           err.message.includes('There is already an object named')
         ) {
+          logger.warn(
+            { script: file, batchIndex: i + 1, targetDb, err: err.message },
+            '[MIGRATE] Bloque omitido porque el objeto ya existe'
+          );
           continue;
         }
-        logger.warn({ script: file, batchIndex: i, err: err.message }, '[MIGRATE] Aviso en bloque SQL');
+        throw new Error(
+          `[MIGRATE] Falló ${file}, bloque ${i + 1}, base ${targetDb}: ${err.message}`
+        );
       }
     }
     console.log(`✅ ${file} aplicado exitosamente.`);
@@ -66,10 +76,14 @@ async function deployMigrations() {
   console.log(`\n======================================================`);
   console.log(`🎉 TODAS LAS MIGRACIONES FUERON VERIFICADAS Y APLICADAS`);
   console.log(`======================================================\n`);
+  await dbService.close();
   process.exit(0);
 }
 
 deployMigrations().catch(err => {
   console.error('[MIGRATE] Error crítico en despliegue de base de datos:', err);
+  dbService.close().catch((closeErr) => {
+    logger.error({ err: closeErr.message }, '[MIGRATE] Error cerrando conexiones de base de datos');
+  });
   process.exit(1);
 });

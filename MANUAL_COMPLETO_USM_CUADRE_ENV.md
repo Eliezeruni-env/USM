@@ -5,6 +5,12 @@
 > **Documento Oficial de Especificación, Propósito, Arquitectura, Módulos, UI/UX y Modelo de Negocio.**  
 > _Versión del Ecosistema:_ 2.4 Enterprise  
 > _Entorno de Ejecución:_ Windows / Web (React + Express + .NET Onion Architecture)
+>
+> **Estado de implementación:** este manual describe el alcance funcional deseado,
+> no certifica que cada pantalla ya esté conectada a persistencia. El estado
+> técnico y los comandos vigentes están en [README.md](./README.md). Las vistas
+> de analítica, planes y add-ons que usan `mockAnalyticsService` son simulaciones
+> locales; no deben usarse como fuente oficial de facturación o permisos.
 
 ---
 
@@ -75,7 +81,7 @@ El sistema está diseñado bajo una arquitectura de **alta resiliencia, desacopl
 
 1. **Frontend (`frontend-react`):** React 18 con TypeScript y Vite. Extremadamente rápido, sin frameworks CSS pesados innecesarios (Vanilla CSS puro optimizado), con gestión de estado global mediante Context API (`UserContext`, `CurrencyContext`).
 2. **Backend Gateway (`express-api`):** Node.js con Express y TypeScript. Se encarga de la seguridad, emisión y verificación de tokens JWT, auditoría de eventos, envío de correos transaccionales y enrutamiento.
-3. **Motor de Datos (.NET + SQL Server / LocalDB):** Conexión transparente a la base de datos empresarial `onionCrud` mediante el adaptador `dotnetProxy.service.ts`, asegurando consistencia transaccional y fallback en memoria en caso de desconexión local.
+3. **Persistencia e integración:** SQL Server es la fuente de verdad para los datos de negocio de CuadreEnv; Express usa el driver SQL Server y puede delegar operaciones al API .NET cuando está habilitado. PostgreSQL se mantiene separado para los endpoints de captación de prospectos (`/api/tickets`) y no sustituye la base de usuarios/empresas.
 
 ---
 

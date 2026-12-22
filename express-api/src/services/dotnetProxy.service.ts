@@ -753,7 +753,7 @@ async function querySqlUsersAsync(forceRefresh = false): Promise<any[]> {
 
   try {
     const rows = await dbService.query(`
-      SELECT 
+      SELECT TOP 1
         u."Id", u."FirstName", u."LastName", u."Identification", u."Email", u."UserName",
         u."Active", u."CompanyId", c."Name" as "CompanyName", u."Role", u."LastLoginAt",
         u."IsSuperUser", u."AllowedModulesJson", u."PasswordHash", u."CreationDate",
@@ -1585,7 +1585,7 @@ export const dotnetProxy: any = {
     if (!Number.isSafeInteger(cid) || cid <= 0 || !Array.isArray(modules)) return;
 
     if (dbService.getDriver() === 'postgres') {
-      // En PostgreSQL (Supabase / EF Core), los modulos se gestionan a nivel de usuario en Users."AllowedModulesJson"
+      // Los módulos asignados directamente se gestionan en Users.AllowedModulesJson.
       return;
     }
 
@@ -1811,7 +1811,7 @@ export const dotnetProxy: any = {
       };
     }
 
-    // Fallback a PostgreSQL Supabase directo si no hay API .NET
+    // Fallback a SQL Server directo si no hay API .NET
     try {
       const dbUsers = await dbService.query(`
         SELECT 
@@ -1881,7 +1881,7 @@ export const dotnetProxy: any = {
         };
       }
     } catch (err: any) {
-      logger.warn({ err: err.message }, "[DotnetProxy] Error consultando usuarios en PostgreSQL, usando fallback mockUsers");
+      logger.warn({ err: err.message }, "[DotnetProxy] Error consultando usuarios en SQL Server, usando fallback mockUsers");
     }
 
     // Fallback local en memoria
@@ -2069,7 +2069,6 @@ export const dotnetProxy: any = {
         FROM dbo.Users u
         LEFT JOIN dbo.Companies c ON c."Id" = u."CompanyId"
         WHERE (u."Id" = @numId OR LOWER(u."Identification") = LOWER(@strId) OR LOWER(u."Email") = LOWER(@strId) OR LOWER(u."UserName") = LOWER(@strId))
-        LIMIT 1
       `, { numId: isNaN(numId) ? -1 : numId, strId }, "CuadreEnv");
 
       if (found) {
@@ -2368,7 +2367,7 @@ export const dotnetProxy: any = {
       mockPayments.unshift(initialPayment);
     }
 
-    // Inserción y sincronización directa en la base de datos PostgreSQL (Supabase) con Hash BCrypt nativo
+    // Inserción y sincronización directa en SQL Server con hash BCrypt nativo
     try {
       const userEmail = String(data.email || "").trim().toLowerCase();
       const uName = String(data.userName || data.email || "").trim();
@@ -2418,7 +2417,7 @@ export const dotnetProxy: any = {
       }
       newUser.companyId = validCompanyId;
 
-      // Buscar si el usuario ya existe en Supabase PostgreSQL
+      // Buscar si el usuario ya existe en SQL Server
       const existingUserRow = await dbService.queryOne(
         `SELECT "Id", "Email" FROM dbo.Users WHERE LOWER("Email") = LOWER(@email)`,
         { email: userEmail },
@@ -2471,13 +2470,13 @@ export const dotnetProxy: any = {
             "CreateBy", "ModifiedBy", "CompanyId", "Role", "IsSuperUser", "AllowedModulesJson",
             "Country",
             "CanAccessMobilePOS", "CanChangeThemeAndLanguage", "CanConfigureFiscalReceipt", "CanOpenCashDrawer"
-          ) VALUES (
+            ) OUTPUT INSERTED.Id VALUES (
             @fName, @lName, @ident, @gender, @email, @passwordHash,
             @phone, @birthDate, @userName, CURRENT_TIMESTAMP, true, false,
             @perfBy, @perfBy, @companyId, @role, @isSuper, @modulesJson,
             @country,
             @canMobile, true, true, false
-          ) RETURNING "Id"
+          )
         `, {
           fName,
           lName,
@@ -2542,7 +2541,7 @@ export const dotnetProxy: any = {
     } catch (dbErr: any) {
       logger.error(
         { err: dbErr.message },
-        "[DotnetProxy] Fallo en inserción de usuario en PostgreSQL (Supabase)",
+        "[DotnetProxy] Fallo en inserción de usuario en SQL Server",
       );
       if (
         process.env.NODE_ENV === "production" ||
@@ -2619,11 +2618,11 @@ export const dotnetProxy: any = {
           "Name", "Rnc", "Address", "Phone", "Email",
           "MaxEmployees", "MaxTerminals", "ExpirationDate",
           "Active", "IsDeleted", "CreationDate", "CreateBy", "ModifiedBy"
-        ) VALUES (
+        ) OUTPUT INSERTED.Id VALUES (
           @name, @rnc, @address, @phone, @email,
           @maxEmployees, @maxTerminals, ${expDateVal},
           true, false, CURRENT_TIMESTAMP, @perfBy, @perfBy
-        ) RETURNING "Id";
+        );
       `, {
         name: compName,
         rnc: dto.rnc || null,
@@ -2639,16 +2638,16 @@ export const dotnetProxy: any = {
         newCompanyId = Number(insertResult[0].Id || insertResult[0].id);
       }
     } catch (dbErr: any) {
-      logger.warn({ err: dbErr.message }, "[DotnetProxy] Error insertando Company en PostgreSQL, usando fallback");
+      logger.warn({ err: dbErr.message }, "[DotnetProxy] Error insertando Company en SQL Server, usando fallback");
       try {
         const fallbackInsert = await dbService.query(`
           INSERT INTO dbo.Companies (
             "Name", "Rnc", "Address", "Phone", "Email",
             "Active", "IsDeleted", "CreationDate", "CreateBy", "ModifiedBy"
-          ) VALUES (
+          ) OUTPUT INSERTED.Id VALUES (
             @name, @rnc, @address, @phone, @email,
             true, false, CURRENT_TIMESTAMP, @perfBy, @perfBy
-          ) RETURNING "Id";
+          );
         `, {
           name: compName,
           rnc: dto.rnc || null,
@@ -2721,7 +2720,7 @@ export const dotnetProxy: any = {
             await dbService.execute(`
               INSERT INTO dbo.UserCompanies (
                 "UserId", "CompanyId", "Role", "IsDefault", "CreationDate", "Active", "IsDeleted", "CreateBy", "ModifiedBy"
-              ) VALUES (
+              ) OUTPUT INSERTED.Id VALUES (
                 @userId, @companyId, 'Admin', true, CURRENT_TIMESTAMP, true, false, @perfBy, @perfBy
               )
             `, { userId, companyId: newCompany.id, perfBy }, "CuadreEnv");
@@ -2761,13 +2760,13 @@ export const dotnetProxy: any = {
               "Active", "CompanyId", "Role", "IsSuperUser", "AllowedModulesJson", "IsDeleted",
               "CreationDate", "CreateBy", "ModifiedBy",
               "CanAccessMobilePOS", "CanChangeThemeAndLanguage", "CanConfigureFiscalReceipt", "CanOpenCashDrawer"
-            ) VALUES (
+            ) OUTPUT INSERTED.Id VALUES (
               @firstName, @lastName, @ident, @email, @userName, @passwordHash,
               @phone, @birthDate, @gender, @country,
               true, @companyId, 'Admin', false, '["*"]', false,
               CURRENT_TIMESTAMP, 'System', 'System',
               true, true, true, false
-            ) RETURNING "Id"
+            );
           `, {
             firstName: adminFirstName,
             lastName: adminLastName,
@@ -3075,7 +3074,7 @@ export const dotnetProxy: any = {
       // Regla multi-tenant estricta: devolver ÚNICA Y EXCLUSIVAMENTE registros
       // activos y no eliminados de la tabla de membresías UserCompanies.
       const rows = await dbService.queryMany(`
-        SELECT 
+        SELECT TOP 1
           c."Id" AS "id",
           c."Id" AS "companyId",
           c."Name" AS "name",
@@ -3271,7 +3270,7 @@ export const dotnetProxy: any = {
       let existsInDb = false;
       try {
         const checkDb = await dbService.queryOne<any>(
-          `SELECT "Id" FROM dbo.Users WHERE "Id" = @numId LIMIT 1`,
+          `SELECT TOP 1 "Id" FROM dbo.Users WHERE "Id" = @numId`,
           { numId },
           "CuadreEnv",
         );
@@ -3553,7 +3552,7 @@ export const dotnetProxy: any = {
 
     const cleanModBy = String(performedBy?.email || currentId || "1").replace(/'/g, "''");
 
-    // 1. Persistir cambio en PostgreSQL de forma directa e inmediata
+    // 1. Persistir cambio en SQL Server de forma directa e inmediata
     try {
       if (resolvedNumId && resolvedNumId > 0) {
         await dbService.execute(
@@ -3565,7 +3564,7 @@ export const dotnetProxy: any = {
     } catch (err: any) {
       logger.warn(
         { err: err.message },
-        `[DotnetProxy] Error actualizando estatus en PostgreSQL para usuario #${id}`,
+        `[DotnetProxy] Error actualizando estatus en SQL Server para usuario #${id}`,
       );
     }
 
@@ -3661,7 +3660,7 @@ export const dotnetProxy: any = {
     } catch (err: any) {
       logger.warn(
         { err: err.message },
-        `[DotnetProxy] Error eliminando usuario #${id} en PostgreSQL`,
+        `[DotnetProxy] Error eliminando usuario #${id} en SQL Server`,
       );
     }
 
@@ -4356,7 +4355,6 @@ export const dotnetProxy: any = {
         LEFT JOIN dbo.Companies c ON c."Id" = u."CompanyId"
         WHERE (LOWER(u."Email") = @term OR LOWER(u."UserName") = @term)
           AND (u."IsDeleted" = false OR u."IsDeleted" IS NULL)
-        LIMIT 1
       `, { term }, "CuadreEnv");
 
       if (found) {
