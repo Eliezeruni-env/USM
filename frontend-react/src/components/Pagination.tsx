@@ -44,10 +44,11 @@ export default function Pagination() {
             }}
             aria-label="Registros por página"
           >
-            <option value={4}>4 por pág.</option>
             <option value={10}>10 por pág.</option>
             <option value={20}>20 por pág.</option>
             <option value={50}>50 por pág.</option>
+            <option value={100}>100 por pág.</option>
+            <option value={500}>500 por pág.</option>
           </select>
         </div>
       </div>

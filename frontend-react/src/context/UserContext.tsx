@@ -96,13 +96,13 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [totalUsers, setTotalUsers] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(100);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hasSession, setHasSession] = useState(() =>
     Boolean(sessionStorage.getItem("accessToken")),
   );
-  const [userView, setUserView] = useState("active");
+  const [userView, setUserView] = useState("all");
 
   // Filtros
   const [filters, setFilters] = useState<UserFilters>({
@@ -159,7 +159,9 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const handleUserViewChange = (view: string) => {
     setUserView(view);
     setPage(1);
-    if (view === "active") {
+    if (view === "all") {
+      setFilters((prev) => ({ ...prev, active: "Todos" }));
+    } else if (view === "active") {
       setFilters((prev) => ({ ...prev, active: "Activo" }));
     } else if (view === "inactive") {
       setFilters((prev) => ({ ...prev, active: "Inactivo" }));
@@ -211,11 +213,25 @@ export const UserProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         allowedModules: u.allowedModules
       })));
       setUsers(fetchedItems);
-      setTotalUsers(data.total || 0);
+      setTotalUsers(data.total ?? fetchedItems.length);
       setTotalPages(data.totalPages || 1);
 
       if (data.stats) {
         setStats(data.stats);
+      } else if (userView === "all" && !filters.q && filters.role === "Todos los roles" && filters.companyId === "Todas") {
+        const activeCount = fetchedItems.filter((u: any) => u.active === true).length;
+        const totalCount = data.total ?? fetchedItems.length;
+        const todayStr = new Date().toISOString().slice(0, 10);
+        const sessionsToday = fetchedItems.filter((u: any) =>
+          typeof u.lastLoginAt === "string" && u.lastLoginAt.startsWith(todayStr)
+        ).length;
+        setStats((prev) => ({
+          ...prev,
+          total: totalCount,
+          active: activeCount,
+          inactive: Math.max(0, totalCount - activeCount),
+          activeSessionsToday: sessionsToday,
+        }));
       }
     } catch (err: any) {
       setError(err.message || "Error al cargar usuarios");

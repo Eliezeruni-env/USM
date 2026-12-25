@@ -43,6 +43,7 @@ export default function UsersPage() {
       </div>
 
       <div className="user-views" role="tablist" aria-label="Vistas de usuarios">
+        <button type="button" className={userView === 'all' ? 'selected' : ''} onClick={() => handleUserViewChange('all')}>Todos</button>
         <button type="button" className={userView === 'active' ? 'selected' : ''} onClick={() => handleUserViewChange('active')}>Activos</button>
         <button type="button" className={userView === 'inactive' ? 'selected' : ''} onClick={() => handleUserViewChange('inactive')}>Desactivados</button>
         <button type="button" className={userView === 'deleted' ? 'selected' : ''} onClick={() => handleUserViewChange('deleted')}>Eliminados</button>
