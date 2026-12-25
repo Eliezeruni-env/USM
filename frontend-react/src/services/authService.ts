@@ -8,6 +8,7 @@ export interface LoginCredentials {
   username?: string;
   email?: string;
   password?: string;
+  tenant?: string;
 }
 
 export const authService = {
@@ -22,6 +23,7 @@ export const authService = {
       ...credentials,
       email: identifier,
       username: identifier,
+      tenant: (credentials.tenant || '1').trim(),
     };
 
     const response = await api.post('/auth/login', payload);
@@ -32,10 +34,14 @@ export const authService = {
       response.data?.token ||
       response.data?.accessToken;
     const refreshToken = data.refreshToken || response.data?.refreshToken;
-    const user =
-      data.user ||
-      response.data?.user ||
-      (token
+    const rawUser = data.user || response.data?.user;
+    const user = rawUser
+      ? {
+          ...rawUser,
+          name: rawUser.name || rawUser.fullName || rawUser.email || identifier,
+          fullName: rawUser.fullName || rawUser.name || rawUser.email || identifier,
+        }
+      : token
         ? {
             id: data.userId ?? data.id,
             email: data.email || identifier,
@@ -46,7 +52,7 @@ export const authService = {
             companyId: data.companyId,
             isSuperUser: data.isSuperUser,
           }
-        : undefined);
+        : undefined;
 
     if (token) {
       sessionStorage.setItem(TOKEN_KEY, token);

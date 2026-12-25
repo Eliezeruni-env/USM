@@ -87,7 +87,7 @@ export default function LoginModal({ isOpen, onClose, onLoginSuccess }: LoginMod
         return;
       }
 
-      showToast(`¡Bienvenido, ${res.user?.fullName || res.user?.name}! Acceso concedido.`);
+      showToast(`¡Bienvenido, ${res.user?.fullName || res.user?.name || res.user?.email || identifier.trim()}! Acceso concedido.`);
       if (onLoginSuccess) onLoginSuccess(res.user);
       onClose();
     } catch (err: any) {
