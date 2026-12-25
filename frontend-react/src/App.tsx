@@ -77,8 +77,9 @@ function UserManagementApp() {
       window.dispatchEvent(new Event("auth:login"));
     } else {
       const isExplicitLogout = sessionStorage.getItem("cuadreenv_explicit_logout") === "1";
-      if (!isExplicitLogout && !sessionStorage.getItem("accessToken")) {
-        authService.login({ username: 'admin', password: 'admin123' })
+      const hasRemoteApi = Boolean((import.meta.env.VITE_API_URL as string | undefined)?.trim());
+      if (!hasRemoteApi && !isExplicitLogout && !sessionStorage.getItem("accessToken")) {
+        authService.login({ email: 'admin@cuadre.com', username: 'admin', password: 'admin123' })
           .then(() => setAuthenticated(true))
           .catch(() => {});
       }

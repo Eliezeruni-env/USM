@@ -13,8 +13,8 @@ export default function LoginModal({ isOpen, onClose, onLoginSuccess }: LoginMod
   const [mode, setMode] = useState<'login' | 'forgot' | 'reset' | 'mfa'>('login');
   
   // Login form states
-  const [identifier, setIdentifier] = useState('admin');
-  const [password, setPassword] = useState('admin123');
+  const [identifier, setIdentifier] = useState('admin@cuadre.com');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
   // MFA states
@@ -74,6 +74,7 @@ export default function LoginModal({ isOpen, onClose, onLoginSuccess }: LoginMod
     setLoading(true);
     try {
       const res = await authService.login({
+        email: identifier.trim(),
         username: identifier.trim(),
         password
       });

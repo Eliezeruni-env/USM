@@ -14,7 +14,18 @@ const resolveApiBaseUrl = (): string => {
   const rawUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
   if (!rawUrl) return '/api';
   const cleanUrl = rawUrl.replace(/\/+$/, '');
-  return cleanUrl.endsWith('/api') ? cleanUrl : `${cleanUrl}/api`;
+  if (
+    cleanUrl.endsWith('/api') ||
+    cleanUrl.endsWith('/v1') ||
+    cleanUrl.endsWith('/api/v1')
+  ) {
+    return cleanUrl;
+  }
+  // El backend .NET (CuadreEnv-Api / Heroku) expone sus rutas bajo /v1 (ej. /v1/auth/login)
+  if (/herokuapp\.com|cuadreenv-api/i.test(cleanUrl)) {
+    return `${cleanUrl}/v1`;
+  }
+  return `${cleanUrl}/api`;
 };
 
 export const API_BASE_URL = resolveApiBaseUrl();
@@ -117,8 +128,14 @@ api.interceptors.response.use(
 
         try {
           const refreshRes = await axios.post(`${API_BASE_URL}/auth/refresh`, { refreshToken });
-          const newAccessToken = refreshRes.data?.token;
-          const newRefreshToken = refreshRes.data?.refreshToken;
+          const refreshPayload = refreshRes.data?.data || refreshRes.data || {};
+          const newAccessToken =
+            refreshPayload.token ||
+            refreshPayload.accessToken ||
+            refreshRes.data?.token ||
+            refreshRes.data?.accessToken;
+          const newRefreshToken =
+            refreshPayload.refreshToken || refreshRes.data?.refreshToken;
 
           if (newAccessToken) {
             sessionStorage.setItem('accessToken', newAccessToken);

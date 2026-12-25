@@ -17,16 +17,54 @@ export const authService = {
     sessionStorage.removeItem('refreshToken');
     sessionStorage.removeItem(USER_KEY);
 
-    const response = await api.post('/auth/login', credentials);
-    if (response.data?.token) {
-      sessionStorage.setItem(TOKEN_KEY, response.data.token);
-      if (response.data?.refreshToken) {
-        sessionStorage.setItem('refreshToken', response.data.refreshToken);
+    const identifier = (credentials.email || credentials.username || '').trim();
+    const payload = {
+      ...credentials,
+      email: identifier,
+      username: identifier,
+    };
+
+    const response = await api.post('/auth/login', payload);
+    const data = response.data?.data || response.data || {};
+    const token =
+      data.token ||
+      data.accessToken ||
+      response.data?.token ||
+      response.data?.accessToken;
+    const refreshToken = data.refreshToken || response.data?.refreshToken;
+    const user =
+      data.user ||
+      response.data?.user ||
+      (token
+        ? {
+            id: data.userId ?? data.id,
+            email: data.email || identifier,
+            fullName: data.fullName || data.name || data.email || identifier,
+            name: data.fullName || data.name || data.email || identifier,
+            role: data.role || (Array.isArray(data.roles) ? data.roles[0] : 'Admin'),
+            roles: data.roles,
+            companyId: data.companyId,
+            isSuperUser: data.isSuperUser,
+          }
+        : undefined);
+
+    if (token) {
+      sessionStorage.setItem(TOKEN_KEY, token);
+      if (refreshToken) {
+        sessionStorage.setItem('refreshToken', refreshToken);
       }
-      sessionStorage.setItem(USER_KEY, JSON.stringify(response.data.user));
+      if (user) {
+        sessionStorage.setItem(USER_KEY, JSON.stringify(user));
+      }
       window.dispatchEvent(new Event('auth:login'));
     }
-    return response.data;
+    return {
+      ...response.data,
+      token,
+      accessToken: token,
+      refreshToken,
+      user,
+    };
   },
 
   async getMe() {
