@@ -12,6 +12,7 @@ import {
   UsmRole
 } from '../services/roleService';
 import { CUADRE_ENV_PRESETS, ModulePreset } from '../constants/modules.constant';
+import { useUsers } from '../context/UserContext';
 import {
   IconShield,
   IconPlus,
@@ -58,14 +59,18 @@ const ACTION_SHORT_NAMES: Record<string, string> = {
   export: 'Exportar'
 };
 
-const TENANTS_LIST = [
-  { id: 0, name: 'Todas las Empresas (Global)' },
-  { id: 1, name: 'CuadreEnv, SRL (Tenant #1)' },
-  { id: 2, name: 'Sucursal Este (Tenant #2)' },
-  { id: 3, name: 'Almacén Central (Tenant #3)' }
-];
-
 export default function RolesPermissionsPage() {
+  const { companies } = useUsers();
+  const TENANTS_LIST = useMemo(
+    () => [
+      { id: 0, name: 'Todas las Empresas (Global)' },
+      ...(companies || []).map((c: any) => ({
+        id: Number(c.id),
+        name: `${c.name || 'Empresa'} (Tenant #${c.id})`
+      }))
+    ],
+    [companies]
+  );
   const [roles, setRoles] = useState<UsmRole[]>([]);
 
   useEffect(() => {

@@ -4,8 +4,7 @@
 // ============================================================================
 
 import React, { useState, useMemo, useEffect } from 'react';
-import type { SubscriptionPlan } from '../services/mockAnalyticsService';
-import { usmAdminApi } from '../services/usmAdminApi';
+import { usmAdminApi, SubscriptionPlan } from '../services/usmAdminApi';
 import { userService } from '../services/userService';
 import { useCurrency } from '../context/CurrencyContext';
 import {

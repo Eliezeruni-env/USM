@@ -1,5 +1,45 @@
 import api from './api';
-import type { SubscriptionPlan, ProjectFeatureModule, AnalyticsKPIs } from './mockAnalyticsService';
+
+export interface AnalyticsKPIs {
+  monthlyActive: number;
+  monthlyActiveChange: number;
+  stickiness: number;
+  stickinessChange: number;
+  medianSession: string;
+  medianSessionChange: string;
+  newSignups: number;
+  newSignupsChange: number;
+  totalRevenue: number;
+  totalRevenueChange: number;
+  mrr: number;
+}
+
+export interface SubscriptionPlan {
+  id: string;
+  name: string;
+  projectId: string;
+  projectName: string;
+  badgeColor: string;
+  price: number;
+  currency: string;
+  billingCycle: 'mensual' | 'anual' | 'trimestral';
+  userLimit: number;
+  features: string[];
+  activeSubscribers: number;
+  status: 'active' | 'archived';
+}
+
+export interface ProjectFeatureModule {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  category: string;
+  icon: string;
+  monthlyPriceAddon: number;
+  minVersion: string;
+  activeProjects: string[];
+}
 
 export interface RealtimeAnalyticsResponse {
   kpis: AnalyticsKPIs;

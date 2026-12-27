@@ -2,8 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useUsers } from '../context/UserContext';
 import { userService } from '../services/userService';
 import { useCurrency } from '../context/CurrencyContext';
-import type { ProjectFeatureModule } from '../services/mockAnalyticsService';
-import { usmAdminApi } from '../services/usmAdminApi';
+import { usmAdminApi, ProjectFeatureModule } from '../services/usmAdminApi';
 import {
   IconLayers,
   IconPlus,

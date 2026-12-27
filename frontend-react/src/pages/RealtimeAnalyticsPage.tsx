@@ -1,6 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { mockAnalyticsService, AnalyticsKPIs } from '../services/mockAnalyticsService';
-import { usmAdminApi } from '../services/usmAdminApi';
+import { usmAdminApi, AnalyticsKPIs } from '../services/usmAdminApi';
 import { useCurrency } from '../context/CurrencyContext';
 import { useUsers } from '../context/UserContext';
 import { User } from '../types';
@@ -71,15 +70,49 @@ export default function RealtimeAnalyticsPage() {
         monthly: liveDailySeries.map(() => liveKpis.monthlyActive)
       };
     }
-    return mockAnalyticsService.getActiveUsersSeries();
+    return { months: [] as string[], daily: [] as number[], weekly: [] as number[], monthly: [] as number[] };
   }, [liveDailySeries, liveKpis.monthlyActive]);
-  const acquisition = useMemo(() => mockAnalyticsService.getAcquisitionSources(), []);
-  const retention = useMemo(() => mockAnalyticsService.getRetentionCurve(), []);
-  const regions = useMemo(() => mockAnalyticsService.getUsersByRegion(), []);
-  const heatmap = useMemo(() => mockAnalyticsService.getSignInHeatmap(), []);
-  const featureAdoption = useMemo(() => mockAnalyticsService.getFeatureAdoption(), []);
-  const cohorts = useMemo(() => mockAnalyticsService.getCohortSnapshots(), []);
-  const markers = useMemo(() => mockAnalyticsService.getGeographicMarkers(), []);
+
+  const acquisition = useMemo(
+    () => ({
+      totalSignups: liveKpis.newSignups,
+      sources: [] as Array<{ label: string; count: number; percentage: number; color: string }>
+    }),
+    [liveKpis.newSignups]
+  );
+  const retention = useMemo(() => [] as Array<{ week: string; rate: number }>, []);
+  const regions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const u of users) {
+      const region = (u as any).city || 'Sin ubicación';
+      counts.set(region, (counts.get(region) || 0) + 1);
+    }
+    const total = Math.max(users.length, 1);
+    return Array.from(counts.entries())
+      .map(([region, count]) => ({
+        region,
+        count,
+        percentage: Math.round((count / total) * 100)
+      }))
+      .sort((a, b) => b.count - a.count);
+  }, [users]);
+  const heatmap = useMemo(
+    () => ({
+      hours: [] as string[],
+      days: [] as string[],
+      matrix: [] as number[][]
+    }),
+    []
+  );
+  const featureAdoption = useMemo(
+    () => [] as Array<{ feature: string; percentage: number; users: number; color: string }>,
+    []
+  );
+  const cohorts = useMemo(
+    () => [] as Array<{ cohort: string; signups: number; retention: number[] }>,
+    []
+  );
+  const markers = useMemo(() => [] as Array<any>, []);
 
   const [mapViewMode, setMapViewMode] = useState<'rd' | 'world'>('rd');
 
