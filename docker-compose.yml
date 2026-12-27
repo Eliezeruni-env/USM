@@ -15,20 +15,16 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=3000
-      - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:8080,http://localhost:5173}
+      - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:8081,http://localhost:5173}
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}
       - REFRESH_SECRET=${REFRESH_SECRET:?REFRESH_SECRET is required}
       - JWT_ISSUER=onion-api
       - JWT_AUDIENCE=onion-api-audience
-      - SQL_SERVER_HOST=${SQL_SERVER_HOST:?SQL_SERVER_HOST must point to a reachable SQL Server}
-      - SQL_SERVER_DB=${SQL_SERVER_DB:-CuadreEnv}
-      - SQL_SERVER_USER=${SQL_SERVER_USER:?SQL_SERVER_USER is required}
-      - SQL_SERVER_PASSWORD=${SQL_SERVER_PASSWORD:?SQL_SERVER_PASSWORD is required}
       - USER_MANAGEMENT_EMAIL=${USER_MANAGEMENT_EMAIL:-admin@cuadreenv.com}
       - USER_MANAGEMENT_PASSWORD=${USER_MANAGEMENT_PASSWORD:?USER_MANAGEMENT_PASSWORD is required}
       - SAAS_ENTITLEMENTS_API_KEY=${SAAS_ENTITLEMENTS_API_KEY:?SAAS_ENTITLEMENTS_API_KEY is required}
-      - DATABASE_URL=${DATABASE_URL:?DATABASE_URL is required for the Leads workflow}
-      - USE_DOTNET_API=false
+      - DATABASE_URL=${DATABASE_URL:?DATABASE_URL is required (PostgreSQL)}
+      - USE_DOTNET_API=${USE_DOTNET_API:-true}
     env_file:
       - ./express-api/.env
     healthcheck:
@@ -49,6 +45,6 @@ services:
     container_name: cuadreenv-usm-frontend
     restart: unless-stopped
     ports:
-      - "8080:80"
+      - "${USM_FRONTEND_PORT:-8081}:80"
     depends_on:
       - backend

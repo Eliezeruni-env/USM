@@ -4,7 +4,7 @@ import { useCurrency } from "../context/CurrencyContext";
 import { userService } from "../services/userService";
 import { projectService } from "../services/projectService";
 import { ticketService } from "../services/ticketService";
-import { mockAnalyticsService } from "../services/mockAnalyticsService";
+import { roleService } from "../services/roleService";
 import {
   IconX,
   IconCheck,
@@ -878,7 +878,10 @@ export default function UserModal() {
     }
   };
 
-  const availableCustomRoles = mockAnalyticsService.getRoles();
+  const [availableCustomRoles, setAvailableCustomRoles] = useState<any[]>([]);
+  useEffect(() => {
+    roleService.getRoles().then(setAvailableCustomRoles).catch(() => setAvailableCustomRoles([]));
+  }, []);
   const roleOptions = [
     {
       id: "Admin",

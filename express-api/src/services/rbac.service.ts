@@ -4,6 +4,8 @@
 // ============================================================================
 
 import { SAAS_MODULES, SaasModule } from '../constants/modules.constant';
+import { getDbPool } from './db.service';
+import { logger } from '../utils/logger';
 
 export interface CanonicalModule {
   code: string;
@@ -403,6 +405,42 @@ let rolesStore: UsmRole[] = [
 let nextRoleId = 104;
 
 export const rbacService = {
+  async hydrateFromDb(): Promise<void> {
+    try {
+      const pool = await getDbPool();
+      const res = await pool.query('SELECT * FROM usm_roles ORDER BY id ASC');
+      for (const row of res.rows) {
+        const persisted: UsmRole = {
+          id: Number(row.id),
+          companyId: Number(row.company_id || 0),
+          companyName: row.company_name || undefined,
+          name: String(row.name),
+          description: String(row.description || ''),
+          color: String(row.color || '#4B3FDE'),
+          isSystemRole: Boolean(row.is_system_role),
+          userCount: 0,
+          modules: Array.isArray(row.modules_json) ? row.modules_json : [],
+          permissions: Array.isArray(row.permissions_json) ? row.permissions_json : [],
+          createdAt: row.created_at ? new Date(row.created_at).toISOString() : new Date().toISOString(),
+          updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : undefined
+        };
+        const idx = rolesStore.findIndex(
+          (r) => String(r.id) === String(persisted.id) || (r.companyId === persisted.companyId && r.name.toLowerCase() === persisted.name.toLowerCase())
+        );
+        if (idx >= 0) {
+          rolesStore[idx] = persisted;
+        } else {
+          rolesStore.push(persisted);
+        }
+        if (typeof persisted.id === 'number' && persisted.id >= nextRoleId) {
+          nextRoleId = persisted.id + 1;
+        }
+      }
+    } catch (err: any) {
+      logger.warn({ err: err.message }, '[RbacService] Error hidratando roles desde PostgreSQL');
+    }
+  },
+
   getCanonicalModules(): CanonicalModule[] {
     return CANONICAL_MODULES;
   },
@@ -483,6 +521,25 @@ export const rbacService = {
     };
 
     rolesStore.push(newRole);
+    void getDbPool()
+      .then((pool) =>
+        pool.query(
+          `INSERT INTO usm_roles (company_id, company_name, name, description, color, is_system_role, modules_json, permissions_json)
+           VALUES ($1, $2, $3, $4, $5, false, $6::jsonb, $7::jsonb)
+           ON CONFLICT (company_id, name) DO UPDATE
+             SET description = EXCLUDED.description,
+                 color = EXCLUDED.color,
+                 modules_json = EXCLUDED.modules_json,
+                 permissions_json = EXCLUDED.permissions_json,
+                 updated_at = NOW()
+           RETURNING id`,
+          [newRole.companyId, newRole.companyName || null, newRole.name, newRole.description, newRole.color, JSON.stringify(newRole.modules), JSON.stringify(newRole.permissions)]
+        )
+      )
+      .then((res) => {
+        if (res.rows[0]?.id) newRole.id = Number(res.rows[0].id);
+      })
+      .catch((err: any) => logger.warn({ err: err.message }, '[RbacService] No se pudo persistir rol creado'));
     return newRole;
   },
 
@@ -527,6 +584,21 @@ export const rbacService = {
     };
 
     rolesStore[roleIndex] = updatedRole;
+    void getDbPool()
+      .then((pool) =>
+        pool.query(
+          `INSERT INTO usm_roles (company_id, company_name, name, description, color, is_system_role, modules_json, permissions_json)
+           VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb)
+           ON CONFLICT (company_id, name) DO UPDATE
+             SET description = EXCLUDED.description,
+                 color = EXCLUDED.color,
+                 modules_json = EXCLUDED.modules_json,
+                 permissions_json = EXCLUDED.permissions_json,
+                 updated_at = NOW()`,
+          [updatedRole.companyId, updatedRole.companyName || null, updatedRole.name, updatedRole.description, updatedRole.color, updatedRole.isSystemRole, JSON.stringify(updatedRole.modules), JSON.stringify(updatedRole.permissions)]
+        )
+      )
+      .catch((err: any) => logger.warn({ err: err.message }, '[RbacService] No se pudo persistir rol actualizado'));
     return updatedRole;
   },
 
@@ -540,6 +612,15 @@ export const rbacService = {
     }
 
     rolesStore = rolesStore.filter(r => String(r.id) !== String(id));
+    void getDbPool()
+      .then((pool) =>
+        pool.query('DELETE FROM usm_roles WHERE id = $1 OR (company_id = $2 AND LOWER(name) = LOWER($3))', [
+          Number.isFinite(Number(id)) ? Number(id) : -1,
+          role.companyId,
+          role.name
+        ])
+      )
+      .catch((err: any) => logger.warn({ err: err.message }, '[RbacService] No se pudo eliminar rol en PostgreSQL'));
     return true;
   },
 

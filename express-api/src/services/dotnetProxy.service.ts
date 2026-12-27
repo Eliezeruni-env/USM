@@ -1389,7 +1389,16 @@ export const dotnetProxy: any = {
           }));
         if (supers.length > 0) return supers;
       }
-    } catch (_) {}
+    } catch (err: any) {
+      logger.error({ err: err.message }, "[DotnetProxy] Error consultando usuarios de la empresa en PostgreSQL");
+      if (process.env.ALLOW_MOCK_FALLBACK !== "true" || process.env.NODE_ENV === "production") {
+        return [];
+      }
+    }
+
+    if (process.env.ALLOW_MOCK_FALLBACK !== "true" || process.env.NODE_ENV === "production") {
+      return [];
+    }
 
     return mockUsers.filter((u) => u.isSuperUser);
   },
@@ -1881,10 +1890,13 @@ export const dotnetProxy: any = {
         };
       }
     } catch (err: any) {
-      logger.warn({ err: err.message }, "[DotnetProxy] Error consultando usuarios en SQL Server, usando fallback mockUsers");
+      logger.error({ err: err.message }, "[DotnetProxy] Error consultando usuarios en PostgreSQL");
+      if (process.env.ALLOW_MOCK_FALLBACK !== "true" || process.env.NODE_ENV === "production") {
+        throw new Error(`No se pudo consultar usuarios en la base de datos: ${err.message}`);
+      }
     }
 
-    // Fallback local en memoria
+    // Fallback local en memoria (solo permitido explícitamente en desarrollo con ALLOW_MOCK_FALLBACK=true)
     let filtered = [...mockUsers];
 
     if (q) {
@@ -2002,7 +2014,16 @@ export const dotnetProxy: any = {
         );
         if (found) return true;
       }
-    } catch (_) {}
+    } catch (err: any) {
+      logger.error({ err: err.message }, "[DotnetProxy] Error consultando usuarios de la empresa en PostgreSQL");
+      if (process.env.ALLOW_MOCK_FALLBACK !== "true" || process.env.NODE_ENV === "production") {
+        return [];
+      }
+    }
+
+    if (process.env.ALLOW_MOCK_FALLBACK !== "true" || process.env.NODE_ENV === "production") {
+      return [];
+    }
 
     return mockUsers.some(
       (u) =>
@@ -2034,7 +2055,16 @@ export const dotnetProxy: any = {
         );
         if (found) return true;
       }
-    } catch (_) {}
+    } catch (err: any) {
+      logger.error({ err: err.message }, "[DotnetProxy] Error consultando usuarios de la empresa en PostgreSQL");
+      if (process.env.ALLOW_MOCK_FALLBACK !== "true" || process.env.NODE_ENV === "production") {
+        return [];
+      }
+    }
+
+    if (process.env.ALLOW_MOCK_FALLBACK !== "true" || process.env.NODE_ENV === "production") {
+      return [];
+    }
 
     return mockUsers.some(
       (u) =>
@@ -3054,7 +3084,16 @@ export const dotnetProxy: any = {
           fullName: `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.email
         }));
       }
-    } catch (_) {}
+    } catch (err: any) {
+      logger.error({ err: err.message }, "[DotnetProxy] Error consultando usuarios de la empresa en PostgreSQL");
+      if (process.env.ALLOW_MOCK_FALLBACK !== "true" || process.env.NODE_ENV === "production") {
+        return [];
+      }
+    }
+
+    if (process.env.ALLOW_MOCK_FALLBACK !== "true" || process.env.NODE_ENV === "production") {
+      return [];
+    }
 
     return mockUsers
       .filter((u) => Number(u.companyId) === numId && !u.isDeleted)

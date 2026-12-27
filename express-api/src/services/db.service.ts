@@ -15,10 +15,14 @@ async function initPostgresPool(): Promise<Pool> {
     connectionString,
     ssl: process.env.PGSSL === 'disable' || isLocal
       ? false
-      : { rejectUnauthorized: process.env.PGSSL_REJECT_UNAUTHORIZED === 'true' },
+      : { rejectUnauthorized: process.env.PGSSL_REJECT_UNAUTHORIZED !== 'false' },
     max: 10,
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 10000
+  });
+
+  pool.on('error', (err) => {
+    logger.error({ err: err.message }, '[DB] Error inesperado en cliente inactivo del pool PostgreSQL');
   });
 
   const client = await pool.connect();
@@ -85,7 +89,11 @@ function translateQuery(sqlQuery: string, params?: Record<string, any>): { text:
   text = text.replace(/\bGETUTCDATE\(\)/gi, 'CURRENT_TIMESTAMP');
   text = text.replace(/\bSYSUTCDATETIME\(\)/gi, 'CURRENT_TIMESTAMP');
   text = text.replace(/\bISNULL\(/gi, 'COALESCE(');
-  text = text.replace(/\bTOP\s+(\d+)\b/gi, '');
+  let topLimit: string | null = null;
+  text = text.replace(/\bSELECT\s+(DISTINCT\s+)?TOP\s+(\d+)\b/gi, (_m, distinctPart, n) => {
+    topLimit = n;
+    return `SELECT ${distinctPart || ''}`.trimEnd();
+  });
   text = text.replace(/USE\s+["']?[a-zA-Z0-9_]+["']?;\s*/gi, '');
 
   text = text.replace(/([a-zA-Z0-9_.]*)"?IsDeleted"?\s*=\s*0\b/gi, '($1"IsDeleted" = false OR $1"IsDeleted" IS NULL)');
@@ -94,6 +102,10 @@ function translateQuery(sqlQuery: string, params?: Record<string, any>): { text:
   text = text.replace(/([a-zA-Z0-9_.]*)"?Active"?\s*=\s*0\b/gi, '($1"Active" = false OR $1"Active" IS NULL)');
 
   text = text.replace(/__SQL_STR_LITERAL_(\d+)__/g, (_match, idx) => stringLiterals[Number(idx)]);
+
+  if (topLimit && !/\bLIMIT\s+\d+\b/i.test(text)) {
+    text = text.replace(/;\s*$/, '') + ` LIMIT ${topLimit}`;
+  }
 
   const values: any[] = [];
   if (params && Object.keys(params).length > 0) {

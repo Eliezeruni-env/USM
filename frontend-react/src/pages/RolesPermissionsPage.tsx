@@ -12,7 +12,6 @@ import {
   UsmRole
 } from '../services/roleService';
 import { CUADRE_ENV_PRESETS, ModulePreset } from '../constants/modules.constant';
-import { mockAnalyticsService } from '../services/mockAnalyticsService';
 import {
   IconShield,
   IconPlus,
@@ -67,14 +66,24 @@ const TENANTS_LIST = [
 ];
 
 export default function RolesPermissionsPage() {
-  const [roles, setRoles] = useState<UsmRole[]>(() => {
-    const list = mockAnalyticsService.getRoles();
-    return list.map(r => ({
-      ...r,
-      companyId: r.companyId ?? 0,
-      modules: r.modules || (r.permissions || []).map(p => p.split(':')[0]).filter((v, i, a) => a.indexOf(v) === i)
-    }));
-  });
+  const [roles, setRoles] = useState<UsmRole[]>([]);
+
+  useEffect(() => {
+    roleService.getRoles()
+      .then((list) => {
+        const normalized = (list || []).map((r: any) => ({
+          ...r,
+          companyId: r.companyId ?? 0,
+          modules: r.modules || (r.permissions || []).map((p: string) => p.split(':')[0]).filter((v: string, i: number, a: string[]) => a.indexOf(v) === i)
+        }));
+        setRoles(normalized);
+        if (normalized.length > 0) {
+          setSelectedRoleId((prev) => prev || normalized[0].id);
+          setPresetTargetRoleId((prev) => prev || normalized[0].id);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const [selectedTenantId, setSelectedTenantId] = useState<number>(0);
   const [selectedRoleId, setSelectedRoleId] = useState<string | number>(() => roles[0]?.id || 1);
@@ -240,8 +249,9 @@ export default function RolesPermissionsPage() {
     setRoles(prev => prev.map(r => String(r.id) === String(id) ? { ...r, ...payload } : r));
     setSavedSuccess(true);
     setTimeout(() => setSavedSuccess(false), 2000);
-    mockAnalyticsService.updateRole(id, payload as any);
-    roleService.updateRole(id, payload).catch(() => {});
+    roleService.updateRole(id, payload).catch((err) => {
+      console.error('Error actualizando rol en servidor:', err);
+    });
   };
 
   const handleToggleModule = (moduleCode: string) => {
@@ -374,7 +384,7 @@ export default function RolesPermissionsPage() {
           color: roleForm.color,
           modules: roleForm.modules,
           permissions: roleForm.permissions
-        }).catch(() => mockAnalyticsService.updateRole(editingRole.id, roleForm as any) as any);
+        });
 
         if (updated) {
           setRoles(prev => prev.map(r => String(r.id) === String(editingRole.id) ? { ...r, ...updated } : r));
@@ -388,15 +398,7 @@ export default function RolesPermissionsPage() {
           companyName: TENANTS_LIST.find(t => t.id === roleForm.companyId)?.name,
           modules: roleForm.modules,
           permissions: roleForm.permissions
-        }).catch(() => mockAnalyticsService.createRole({
-          name: roleForm.name,
-          description: roleForm.description,
-          color: roleForm.color,
-          companyId: roleForm.companyId,
-          companyName: TENANTS_LIST.find(t => t.id === roleForm.companyId)?.name,
-          modules: roleForm.modules,
-          permissions: roleForm.permissions
-        } as any) as any);
+        });
 
         if (created) {
           setRoles(prev => [...prev, created]);
@@ -420,7 +422,7 @@ export default function RolesPermissionsPage() {
 
     if (window.confirm(`¿Confirmas la eliminación del rol personalizado "${role.name}"?`)) {
       try {
-        await roleService.deleteRole(role.id).catch(() => mockAnalyticsService.deleteRole(role.id));
+        await roleService.deleteRole(role.id);
         setRoles(prev => prev.filter(r => String(r.id) !== String(role.id)));
         const remaining = roles.filter(r => String(r.id) !== String(role.id));
         if (remaining.length > 0) {

@@ -4,7 +4,8 @@
 // ============================================================================
 
 import React, { useState, useMemo, useEffect } from 'react';
-import { mockAnalyticsService, SubscriptionPlan } from '../services/mockAnalyticsService';
+import type { SubscriptionPlan } from '../services/mockAnalyticsService';
+import { usmAdminApi } from '../services/usmAdminApi';
 import { userService } from '../services/userService';
 import { useCurrency } from '../context/CurrencyContext';
 import {
@@ -24,7 +25,7 @@ import {
 
 export default function SubscriptionsPage() {
   const { format, formatMonthly, currency, rates } = useCurrency();
-  const [plans, setPlans] = useState<SubscriptionPlan[]>(() => mockAnalyticsService.getSubscriptions());
+  const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
   const [usersList, setUsersList] = useState<any[]>([]);
   const [filterProject, setFilterProject] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -75,6 +76,9 @@ export default function SubscriptionsPage() {
   };
 
   useEffect(() => {
+    usmAdminApi.getSubscriptionPlans()
+      .then(setPlans)
+      .catch(() => showToast('No se pudieron cargar los planes desde el servidor.'));
     userService.list({ pageSize: 50 })
       .then(res => setUsersList(res.items || []))
       .catch(() => {});
@@ -111,26 +115,30 @@ export default function SubscriptionsPage() {
     setIsCreateModalOpen(true);
   };
 
-  const handleSaveCreate = (e: React.FormEvent) => {
+  const handleSaveCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     const features = createFormData.featuresText.split('\n').map(f => f.trim()).filter(Boolean);
 
-    mockAnalyticsService.createSubscription({
-      name: createFormData.name,
-      projectId: createFormData.projectId,
-      projectName: 'CuadreEnv SaaS',
-      badgeColor: '#4B3FDE',
-      price: Number(createFormData.price),
-      currency: 'USD',
-      billingCycle: createFormData.billingCycle,
-      userLimit: Number(createFormData.userLimit),
-      features,
-      status: 'active'
-    });
+    try {
+      const created = await usmAdminApi.createSubscriptionPlan({
+        name: createFormData.name,
+        projectId: createFormData.projectId,
+        projectName: 'CuadreEnv SaaS',
+        badgeColor: '#4B3FDE',
+        price: Number(createFormData.price),
+        currency: 'USD',
+        billingCycle: createFormData.billingCycle,
+        userLimit: Number(createFormData.userLimit),
+        features,
+        status: 'active'
+      });
 
-    setPlans(mockAnalyticsService.getSubscriptions());
-    setIsCreateModalOpen(false);
-    showToast(`Plan "${createFormData.name}" creado con éxito.`);
+      setPlans(prev => [...prev, created]);
+      setIsCreateModalOpen(false);
+      showToast(`Plan "${createFormData.name}" creado con éxito.`);
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || err?.message || 'Error al crear el plan.');
+    }
   };
 
   // Handler: Editar Plan
@@ -150,25 +158,29 @@ export default function SubscriptionsPage() {
     setIsEditModalOpen(true);
   };
 
-  const handleSaveEdit = (e: React.FormEvent) => {
+  const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingPlan) return;
     const features = editFormData.featuresText.split('\n').map(f => f.trim()).filter(Boolean);
 
-    mockAnalyticsService.updateSubscription(editingPlan.id, {
-      name: editFormData.name,
-      projectId: editFormData.projectId,
-      projectName: editFormData.projectName,
-      price: Number(editFormData.price),
-      billingCycle: editFormData.billingCycle,
-      userLimit: Number(editFormData.userLimit),
-      features,
-      status: editFormData.status
-    });
+    try {
+      const updated = await usmAdminApi.updateSubscriptionPlan(editingPlan.id, {
+        name: editFormData.name,
+        projectId: editFormData.projectId,
+        projectName: editFormData.projectName,
+        price: Number(editFormData.price),
+        billingCycle: editFormData.billingCycle,
+        userLimit: Number(editFormData.userLimit),
+        features,
+        status: editFormData.status
+      });
 
-    setPlans(mockAnalyticsService.getSubscriptions());
-    setIsEditModalOpen(false);
-    showToast(`Plan "${editFormData.name}" actualizado.`);
+      setPlans(prev => prev.map(p => (p.id === editingPlan.id ? updated : p)));
+      setIsEditModalOpen(false);
+      showToast(`Plan "${editFormData.name}" actualizado.`);
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || err?.message || 'Error al actualizar el plan.');
+    }
   };
 
   // Handler: Asignar Plan a Cliente
@@ -195,12 +207,16 @@ export default function SubscriptionsPage() {
   };
 
   // Handler: Eliminar Plan
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!planToDelete) return;
-    mockAnalyticsService.deleteSubscription(planToDelete.id);
-    setPlans(mockAnalyticsService.getSubscriptions());
-    showToast(`Plan "${planToDelete.name}" archivado.`);
-    setPlanToDelete(null);
+    try {
+      await usmAdminApi.deleteSubscriptionPlan(planToDelete.id);
+      setPlans(prev => prev.filter(p => p.id !== planToDelete.id));
+      showToast(`Plan "${planToDelete.name}" eliminado.`);
+      setPlanToDelete(null);
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || err?.message || 'Error al eliminar el plan.');
+    }
   };
 
   return (

@@ -23,6 +23,7 @@ import { dotnetProxy, setDotnetTargetOverride, getActiveDotnetTarget } from './s
 import { auditService } from './services/audit.service';
 import { delinquencyService } from './services/delinquency.service';
 import { dbService } from './services/db.service';
+import { usmPersistenceService } from './services/usmPersistence.service';
 
 const app = express();
 
@@ -47,19 +48,25 @@ const allowedCorsHeaders = [
 ];
 
 const corsOriginSetting = config.corsOrigin ? config.corsOrigin.trim() : '';
-let corsOriginConfig: cors.CorsOptions['origin'] = true;
+const defaultDevOrigins = [
+  'http://localhost:4200',
+  'http://localhost:3000',
+  'http://localhost:5173',
+  'http://localhost:8080',
+  'http://localhost:8081'
+];
+const configuredAllowedOrigins = corsOriginSetting && corsOriginSetting !== '*'
+  ? corsOriginSetting.split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean)
+  : (config.nodeEnv === 'production' ? [] : defaultDevOrigins);
 
-if (corsOriginSetting && corsOriginSetting !== '*') {
-  const allowedOrigins = corsOriginSetting.split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean);
-  corsOriginConfig = (origin, callback) => {
-    // Permitir requests sin origin (Postman, curl, server-to-server) o orígenes en lista blanca
-    if (!origin || allowedOrigins.includes(origin) || allowedOrigins.includes('*')) {
-      callback(null, true);
-    } else {
-      callback(new Error(`Origen CORS no permitido: ${origin}`));
-    }
-  };
-}
+const corsOriginConfig: cors.CorsOptions['origin'] = (origin, callback) => {
+  // Permitir requests server-to-server sin header Origin o orígenes explícitamente autorizados
+  if (!origin || configuredAllowedOrigins.includes(origin)) {
+    callback(null, true);
+  } else {
+    callback(new Error(`Origen CORS no permitido: ${origin}`));
+  }
+};
 
 app.use(cors({
   origin: corsOriginConfig,
@@ -126,35 +133,33 @@ const licenseRateLimiter = (req: Request, res: Response, next: NextFunction) => 
   next();
 };
 
-// Middleware para detección dinámica de API objetivo (.NET Local vs Remota/Heroku)
-app.use((req: Request, _res: Response, next: NextFunction) => {
-  const target = (req.headers['x-target-api'] || req.query.api) as string | undefined;
-  if (target) {
-    setDotnetTargetOverride(target);
-  }
-  next();
-});
-
 // Health Check
 app.get('/api/health', (_req: Request, res: Response) => {
   res.json({
     status: 'ok',
     timestamp: new Date().toISOString(),
     service: 'cuadreenv-usm-api',
-    env: config.nodeEnv,
-    targetApi: getActiveDotnetTarget()
+    env: config.nodeEnv
   });
 });
 
-// Endpoint para consultar o cambiar el ambiente de API (.NET) desde USM
-app.get('/api/settings/target-api', (_req: Request, res: Response) => {
+const requireSuperAdmin = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  const role = String(req.user?.role || '').toLowerCase();
+  if (!req.user?.isSuperUser && role !== 'superadmin') {
+    return res.status(403).json({ success: false, message: 'Se requiere rol SuperAdmin para esta operación.' });
+  }
+  next();
+};
+
+// Endpoint protegido (solo SuperAdmin) para consultar o cambiar el ambiente de API (.NET) desde USM
+app.get('/api/settings/target-api', authenticateJwt as express.RequestHandler, requireSuperAdmin as express.RequestHandler, (_req: Request, res: Response) => {
   res.json({
     success: true,
     data: getActiveDotnetTarget()
   });
 });
 
-app.post('/api/settings/target-api', (req: Request, res: Response) => {
+app.post('/api/settings/target-api', authenticateJwt as express.RequestHandler, requireSuperAdmin as express.RequestHandler, (req: Request, res: Response) => {
   const { target } = req.body || {};
   setDotnetTargetOverride(target);
   res.json({
@@ -408,6 +413,96 @@ app.use('/api/tickets', ticketRoutes);
 app.use('/api/roles', rolesRoutes);
 app.use('/v1/roles', rolesRoutes);
 app.use('/api/v1/roles', rolesRoutes);
+
+// Planes de Suscripción persistidos en PostgreSQL
+app.get('/api/subscription-plans', async (_req: Request, res: Response) => {
+  try {
+    const plans = await usmPersistenceService.getSubscriptionPlans();
+    res.json({ success: true, data: plans });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.post('/api/subscription-plans', async (req: Request, res: Response) => {
+  try {
+    const created = await usmPersistenceService.createSubscriptionPlan(req.body || {});
+    res.status(201).json({ success: true, data: created });
+  } catch (err: any) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+});
+
+app.put('/api/subscription-plans/:id', async (req: Request, res: Response) => {
+  try {
+    const updated = await usmPersistenceService.updateSubscriptionPlan(String(req.params.id), req.body || {});
+    if (!updated) return res.status(404).json({ success: false, message: 'Plan no encontrado' });
+    res.json({ success: true, data: updated });
+  } catch (err: any) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+});
+
+app.delete('/api/subscription-plans/:id', async (req: Request, res: Response) => {
+  try {
+    const deleted = await usmPersistenceService.deleteSubscriptionPlan(String(req.params.id));
+    if (!deleted) return res.status(404).json({ success: false, message: 'Plan no encontrado' });
+    res.json({ success: true });
+  } catch (err: any) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+});
+
+// Módulos por Proyecto persistidos en PostgreSQL
+app.get('/api/project-modules', async (_req: Request, res: Response) => {
+  try {
+    const modules = await usmPersistenceService.getProjectModules();
+    res.json({ success: true, data: modules });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.post('/api/project-modules', async (req: Request, res: Response) => {
+  try {
+    const created = await usmPersistenceService.createProjectModule(req.body || {});
+    res.status(201).json({ success: true, data: created });
+  } catch (err: any) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+});
+
+app.patch('/api/project-modules/:id/toggle', async (req: Request, res: Response) => {
+  try {
+    const { projectId } = req.body || {};
+    if (!projectId) return res.status(400).json({ success: false, message: 'projectId es requerido' });
+    const updated = await usmPersistenceService.toggleProjectModule(String(req.params.id), String(projectId));
+    if (!updated) return res.status(404).json({ success: false, message: 'Módulo no encontrado' });
+    res.json({ success: true, data: updated });
+  } catch (err: any) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+});
+
+app.delete('/api/project-modules/:id', async (req: Request, res: Response) => {
+  try {
+    const deleted = await usmPersistenceService.deleteProjectModule(String(req.params.id));
+    if (!deleted) return res.status(404).json({ success: false, message: 'Módulo no encontrado' });
+    res.json({ success: true });
+  } catch (err: any) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+});
+
+// Analítica en Tiempo Real desde PostgreSQL
+app.get('/api/analytics/realtime', async (_req: Request, res: Response) => {
+  try {
+    const analytics = await usmPersistenceService.getRealtimeAnalytics();
+    res.json({ success: true, data: analytics });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
 app.get('/api/projects', async (_req: Request, res: Response) => {
   try {
     const projects = await dotnetProxy.getProjects();
@@ -538,6 +633,8 @@ const PORT = config.port;
 const server = app.listen(PORT, () => {
   logger.info(`🚀 Express + TypeScript API escuchando en el puerto ${PORT} [Entorno: ${config.nodeEnv}]`);
   logger.info(`📧 SuperAdmin configurado desde entorno: ${config.userManagementEmail}`);
+  // Hidratar sesiones, RBAC, planes y módulos desde PostgreSQL
+  void usmPersistenceService.bootstrap();
   // Iniciar planificador automático diario de morosidad
   delinquencyService.startScheduler();
 });

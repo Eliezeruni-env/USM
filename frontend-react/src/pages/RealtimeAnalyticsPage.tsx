@@ -1,5 +1,6 @@
-import React, { useState, useMemo } from 'react';
-import { mockAnalyticsService } from '../services/mockAnalyticsService';
+import React, { useState, useMemo, useEffect } from 'react';
+import { mockAnalyticsService, AnalyticsKPIs } from '../services/mockAnalyticsService';
+import { usmAdminApi } from '../services/usmAdminApi';
 import { useCurrency } from '../context/CurrencyContext';
 import { useUsers } from '../context/UserContext';
 import { User } from '../types';
@@ -36,8 +37,42 @@ export default function RealtimeAnalyticsPage() {
   });
   const [hoveredPoint, setHoveredPoint] = useState<{ x: number; y: number; label: string; value: number } | null>(null);
 
-  const kpis = useMemo(() => mockAnalyticsService.getKPIs(), []);
-  const activeUsersData = useMemo(() => mockAnalyticsService.getActiveUsersSeries(), []);
+  const [liveKpis, setLiveKpis] = useState<AnalyticsKPIs>({
+    monthlyActive: 0,
+    monthlyActiveChange: 0,
+    stickiness: 0,
+    stickinessChange: 0,
+    medianSession: 'N/A',
+    medianSessionChange: '0%',
+    newSignups: 0,
+    newSignupsChange: 0,
+    totalRevenue: 0,
+    totalRevenueChange: 0,
+    mrr: 0
+  });
+  const [liveDailySeries, setLiveDailySeries] = useState<Array<{ date: string; activeUsers: number; newSignups: number }>>([]);
+
+  useEffect(() => {
+    usmAdminApi.getRealtimeAnalytics()
+      .then((res) => {
+        if (res?.kpis) setLiveKpis(res.kpis);
+        if (Array.isArray(res?.dailySeries)) setLiveDailySeries(res.dailySeries);
+      })
+      .catch(() => {});
+  }, []);
+
+  const kpis = liveKpis;
+  const activeUsersData = useMemo(() => {
+    if (liveDailySeries.length > 0) {
+      return {
+        months: liveDailySeries.map((pt) => pt.date.slice(5)),
+        daily: liveDailySeries.map((pt) => pt.activeUsers),
+        weekly: liveDailySeries.map((pt) => pt.activeUsers + pt.newSignups),
+        monthly: liveDailySeries.map(() => liveKpis.monthlyActive)
+      };
+    }
+    return mockAnalyticsService.getActiveUsersSeries();
+  }, [liveDailySeries, liveKpis.monthlyActive]);
   const acquisition = useMemo(() => mockAnalyticsService.getAcquisitionSources(), []);
   const retention = useMemo(() => mockAnalyticsService.getRetentionCurve(), []);
   const regions = useMemo(() => mockAnalyticsService.getUsersByRegion(), []);

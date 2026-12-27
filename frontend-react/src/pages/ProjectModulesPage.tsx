@@ -2,7 +2,8 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useUsers } from '../context/UserContext';
 import { userService } from '../services/userService';
 import { useCurrency } from '../context/CurrencyContext';
-import { mockAnalyticsService, ProjectFeatureModule } from '../services/mockAnalyticsService';
+import type { ProjectFeatureModule } from '../services/mockAnalyticsService';
+import { usmAdminApi } from '../services/usmAdminApi';
 import {
   IconLayers,
   IconPlus,
@@ -35,10 +36,16 @@ export default function ProjectModulesPage() {
   const [savingModuleId, setSavingModuleId] = useState<string | null>(null);
 
   // Projects Matrix State
-  const [modules, setModules] = useState<ProjectFeatureModule[]>(() => mockAnalyticsService.getProjectModules());
+  const [modules, setModules] = useState<ProjectFeatureModule[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [lastToggled, setLastToggled] = useState<string | null>(null);
+
+  useEffect(() => {
+    usmAdminApi.getProjectModules()
+      .then(setModules)
+      .catch(() => showToast('No se pudieron cargar los módulos desde el servidor.', 'error'));
+  }, []);
 
   // Set default company once available
   useEffect(() => {
@@ -151,44 +158,58 @@ export default function ProjectModulesPage() {
     });
   }, [modules, categoryFilter, searchQuery]);
 
-  const handleToggleModule = (moduleId: string, projectId: string) => {
-    mockAnalyticsService.toggleModuleForProject(moduleId, projectId);
-    setModules(mockAnalyticsService.getProjectModules());
-    setLastToggled(`${moduleId}-${projectId}`);
-    setTimeout(() => setLastToggled(null), 1500);
+  const handleToggleModule = async (moduleId: string, projectId: string) => {
+    try {
+      const updated = await usmAdminApi.toggleProjectModule(moduleId, projectId);
+      setModules(prev => prev.map(m => (m.id === moduleId ? updated : m)));
+      setLastToggled(`${moduleId}-${projectId}`);
+      setTimeout(() => setLastToggled(null), 1500);
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || 'Error al actualizar el módulo', 'error');
+    }
   };
 
-  const handleCreateModule = (e: React.FormEvent) => {
+  const handleCreateModule = async (e: React.FormEvent) => {
     e.preventDefault();
-    mockAnalyticsService.createProjectModule({
-      code: formData.code.toUpperCase().replace(/\s+/g, '_'),
-      name: formData.name,
-      description: formData.description,
-      category: formData.category,
-      icon: formData.icon,
-      monthlyPriceAddon: Number(formData.monthlyPriceAddon),
-      minVersion: formData.minVersion || 'v1.0.0',
-      activeProjects: formData.selectedProjects
-    });
+    try {
+      const created = await usmAdminApi.createProjectModule({
+        code: formData.code.toUpperCase().replace(/\s+/g, '_'),
+        name: formData.name,
+        description: formData.description,
+        category: formData.category,
+        icon: formData.icon,
+        monthlyPriceAddon: Number(formData.monthlyPriceAddon),
+        minVersion: formData.minVersion || 'v1.0.0',
+        activeProjects: formData.selectedProjects
+      });
 
-    setModules(mockAnalyticsService.getProjectModules());
-    setIsModalOpen(false);
-    setFormData({
-      code: '',
-      name: '',
-      description: '',
-      category: 'Fiscal & Facturación',
-      icon: 'layers',
-      monthlyPriceAddon: 20,
-      minVersion: 'v2.0.0',
-      selectedProjects: ['PRJ-CUADRE']
-    });
+      setModules(prev => [...prev, created]);
+      setIsModalOpen(false);
+      setFormData({
+        code: '',
+        name: '',
+        description: '',
+        category: 'Fiscal & Facturación',
+        icon: 'layers',
+        monthlyPriceAddon: 20,
+        minVersion: 'v2.0.0',
+        selectedProjects: ['PRJ-CUADRE']
+      });
+      showToast(`Módulo "${created.name}" guardado en base de datos.`);
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || 'Error al crear el módulo', 'error');
+    }
   };
 
-  const handleDeleteModule = (id: string) => {
+  const handleDeleteModule = async (id: string) => {
     if (window.confirm('¿Deseas eliminar este módulo del catálogo?')) {
-      mockAnalyticsService.deleteModule(id);
-      setModules(mockAnalyticsService.getProjectModules());
+      try {
+        await usmAdminApi.deleteProjectModule(id);
+        setModules(prev => prev.filter(m => m.id !== id));
+        showToast('Módulo eliminado correctamente.');
+      } catch (err: any) {
+        showToast(err?.response?.data?.message || 'Error al eliminar el módulo', 'error');
+      }
     }
   };
 
@@ -204,7 +225,7 @@ export default function ProjectModulesPage() {
         <div>
           <div className="analytics-title-badge" style={{ background: '#10B98120', color: '#10B981', borderColor: '#10B981' }}>
             <IconCheck size={12} />
-            <span>Simulador Mock de Features para Proyectos</span>
+            <span>Catálogo Persistido en Base de Datos</span>
           </div>
           <h1>Matriz de Activación de Módulos por Proyecto</h1>
           <p>Crea módulos funcionales y define qué plataformas del catálogo tienen activas cada una de estas características</p>
