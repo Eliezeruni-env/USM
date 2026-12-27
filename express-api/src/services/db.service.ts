@@ -89,11 +89,20 @@ function translateQuery(sqlQuery: string, params?: Record<string, any>): { text:
   text = text.replace(/\bGETUTCDATE\(\)/gi, 'CURRENT_TIMESTAMP');
   text = text.replace(/\bSYSUTCDATETIME\(\)/gi, 'CURRENT_TIMESTAMP');
   text = text.replace(/\bISNULL\(/gi, 'COALESCE(');
+  // Convertir TOP N en subqueries (SELECT TOP N ... ) -> (SELECT ... LIMIT N)
+  text = text.replace(
+    /\(\s*SELECT\s+(DISTINCT\s+)?TOP\s+(\d+)\b([^()]*)\)/gi,
+    (_m, distinctPart, n, rest) => `(SELECT ${distinctPart || ''}${rest.trim()} LIMIT ${n})`
+  );
+
+  // Solo aplicar LIMIT N al final si TOP N pertenece al SELECT principal externo
   let topLimit: string | null = null;
-  text = text.replace(/\bSELECT\s+(DISTINCT\s+)?TOP\s+(\d+)\b/gi, (_m, distinctPart, n) => {
+  text = text.replace(/^\s*SELECT\s+(DISTINCT\s+)?TOP\s+(\d+)\b/i, (_m, distinctPart, n) => {
     topLimit = n;
     return `SELECT ${distinctPart || ''}`.trimEnd();
   });
+  // Limpiar cualquier TOP N residual en subqueries anidadas complejas
+  text = text.replace(/\bTOP\s+(\d+)\b/gi, '');
   text = text.replace(/USE\s+["']?[a-zA-Z0-9_]+["']?;\s*/gi, '');
 
   text = text.replace(/([a-zA-Z0-9_.]*)"?IsDeleted"?\s*=\s*0\b/gi, '($1"IsDeleted" = false OR $1"IsDeleted" IS NULL)');

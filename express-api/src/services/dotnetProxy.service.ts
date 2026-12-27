@@ -753,7 +753,7 @@ async function querySqlUsersAsync(forceRefresh = false): Promise<any[]> {
 
   try {
     const rows = await dbService.query(`
-      SELECT TOP 1
+      SELECT
         u."Id", u."FirstName", u."LastName", u."Identification", u."Email", u."UserName",
         u."Active", u."CompanyId", c."Name" as "CompanyName", u."Role", u."LastLoginAt",
         u."IsSuperUser", u."AllowedModulesJson", u."PasswordHash", u."CreationDate",
@@ -3113,7 +3113,7 @@ export const dotnetProxy: any = {
       // Regla multi-tenant estricta: devolver ÚNICA Y EXCLUSIVAMENTE registros
       // activos y no eliminados de la tabla de membresías UserCompanies.
       const rows = await dbService.queryMany(`
-        SELECT TOP 1
+        SELECT
           c."Id" AS "id",
           c."Id" AS "companyId",
           c."Name" AS "name",
@@ -3296,12 +3296,10 @@ export const dotnetProxy: any = {
         }
         invalidateUsersCache();
       }
-    } catch (error) {
-      if (!shouldRetryLocallyWithDevBypass(error, performedBy)) {
-        throw error;
-      }
+    } catch (error: any) {
       logger.warn(
-        "[DotnetProxy] Fallo al actualizar en API .NET, usando persistencia LocalDB/local.",
+        { err: error?.message, userId: id },
+        "[DotnetProxy] Aviso al sincronizar actualización con API .NET; persistiendo directamente en PostgreSQL.",
       );
     }
 
@@ -3364,17 +3362,22 @@ export const dotnetProxy: any = {
       }
 
       if (existsInDb) {
-        const updateSqlCuadre = `UPDATE dbo.Users SET "FirstName" = '${cleanFn}', "LastName" = '${cleanLn}', "Role" = '${role}', "CompanyId" = ${cidSql}, "PhoneNumber" = '${phone}', "Identification" = '${ident}', "Email" = '${email}', "Gender" = '${gender}', "ModificationDate" = CURRENT_TIMESTAMP, "ModifiedBy" = '${modBySql}'${modulesSqlUpdate}${permissionsSqlUpdate}${passwordSqlUpdate} WHERE "Id" = ${numId};`;
+        const updateSqlCuadre = `UPDATE dbo.Users SET "FirstName" = '${cleanFn}', "LastName" = '${cleanLn}', "Role" = '${role}', "CompanyId" = ${cidSql}, "PhoneNumber" = '${phone}', "Identification" = '${ident}', "Email" = '${email}', "Gender" = '${gender}', "ModificationDate" = CURRENT_TIMESTAMP, "ModifiedBy" = '${modBySql}'${modulesSqlUpdate}${passwordSqlUpdate} WHERE "Id" = ${numId};`;
 
         try {
           await dbService.execute(updateSqlCuadre, undefined, "CuadreEnv");
         } catch (dbErr: any) {
-          logger.warn({ err: dbErr.message }, "[DotnetProxy] Aviso ejecutando con dbService, reintentando executeSql");
-          try {
-            executeSql(updateSqlCuadre, "CuadreEnv");
-          } catch (sqlErr: any) {
-            logger.warn({ err: sqlErr.message }, "[DotnetProxy] Error actualizando en CuadreEnv DB");
-          }
+          logger.error({ err: dbErr.message, userId: numId }, "[DotnetProxy] Error actualizando usuario en PostgreSQL");
+          throw new Error(`No se pudo guardar los cambios del usuario en PostgreSQL: ${dbErr.message}`);
+        }
+
+        if (current && incomingModules.provided) {
+          current.allowedModules = mergedModules;
+          current.modules = mergedModules;
+          current.modulesExplicitlyAssigned = true;
+          current.allowedModuleJson = mergedModulesJson;
+          current.allowedModulesJson = mergedModulesJson;
+          current.AllowedModulesJson = mergedModulesJson;
         }
 
         if (newPasswordHash) {
